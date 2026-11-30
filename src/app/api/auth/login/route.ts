@@ -24,6 +24,8 @@ function recentFailures(key: string) {
 
 const MFA_STEP_SECONDS = 5 * 60
 const MFA_SETUP_SECONDS = 10 * 60
+/** TEMP: set to false to go back to showing the QR only on first-time setup. */
+const ALWAYS_SHOW_QR = true
 const fail = (error: string, status: number, extra: Record<string, unknown> = {}) => NextResponse.json({ error, ...extra }, { status })
 const maintenanceResponse = () => fail('The CRM is in maintenance mode. Only the Super Admin can sign in right now.', 503, { code: 'MAINTENANCE' })
 
@@ -104,7 +106,19 @@ export async function POST(request: Request) {
         // Two-step sign-in
         const secret = user.mfaEnabled ? openSecret(user.mfaSecretEnc) : null
         if (secret) {
-            return NextResponse.json({ mfaRequired: true, challenge: await signToken('mfa', user.id, MFA_STEP_SECONDS) })
+            const challenge = await signToken('mfa', user.id, MFA_STEP_SECONDS)
+            // TEMP: show the QR of the existing secret on every sign-in (same secret, so already-added apps keep working)
+            if (ALWAYS_SHOW_QR) {
+                const url = otpauthUrl(secret, user.email)
+                return NextResponse.json({
+                    mfaSetupRequired: true,
+                    challenge,
+                    secret,
+                    otpauthUrl: url,
+                    qrDataUrl: await QRCode.toDataURL(url, { margin: 1, width: 200 }),
+                })
+            }
+            return NextResponse.json({ mfaRequired: true, challenge })
         }
         if (mfaRequiredFor(user)) {
             const pending = generateTotpSecret()
