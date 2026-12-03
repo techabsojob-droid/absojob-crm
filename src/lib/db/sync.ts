@@ -8,7 +8,7 @@
 //
 // CRM_DATA_SOURCE=mock skips all of this and runs on the built-in seed data.
 
-import type { PoolClient } from "pg";
+import type { PoolClient, QueryResult } from "pg";
 import { pool } from "./pool";
 import { DB_SCHEMA, REGISTRY_GENERATED_AT, TABLES, type ColumnDef, type TableDef } from "./registry.generated";
 
@@ -151,9 +151,30 @@ function replaceCollection(t: TableDef, objs: Obj[]) {
 }
 
 // ─── Load ─────────────────────────────────────────────────────
-async function loadTables(client: PoolClient, tables: TableDef[]) {
-    for (const t of tables) {
-        const { rows } = await client.query(`select * from ${tableRef(t)} order by _position, ${t.pk.map((f) => qi(t.columns.find((c) => c.field === f)!.column)).join(", ")}`);
+const VERSIONS_SQL = `select table_name, version from ${qi(DB_SCHEMA)}._sync_state`;
+const selectSql = (t: TableDef) =>
+    `select * from ${tableRef(t)} order by _position, ${t.pk.map((f) => qi(t.columns.find((c) => c.field === f)!.column)).join(", ")}`;
+
+/**
+ * Reloads the given tables from one consistent snapshot and returns the versions it saw.
+ * Everything goes to Supabase as a single message: one query per table costs a network
+ * round trip each, which made the first request take seconds.
+ */
+async function loadTables(client: PoolClient, tables: TableDef[]): Promise<Map<string, number>> {
+    let results: QueryResult[];
+    try {
+        results = await client.query([
+            "begin isolation level repeatable read read only",
+            VERSIONS_SQL,
+            ...tables.map(selectSql),
+            "commit",
+        ].join(";\n")) as unknown as QueryResult[]; // pg returns one result per statement
+    } catch (e) {
+        await client.query("rollback").catch(() => {});
+        throw e;
+    }
+    tables.forEach((t, i) => {
+        const { rows } = results[i + 2]; // after "begin" and the versions
         const objs: Obj[] = [];
         const state: TableState = { rows: new Map(), positions: new Map() };
         for (const r of rows as Row[]) {
@@ -165,27 +186,24 @@ async function loadTables(client: PoolClient, tables: TableDef[]) {
         }
         replaceCollection(t, objs);
         S.snapshot.set(t.table, state);
-    }
+    });
+    return toVersions(results[1].rows);
 }
 
+const toVersions = (rows: { table_name: string; version: number }[]) =>
+    new Map(rows.map((r) => [r.table_name, Number(r.version)]));
+
 async function readVersions(client: PoolClient): Promise<Map<string, number>> {
-    const { rows } = await client.query(`select table_name, version from ${qi(DB_SCHEMA)}._sync_state`);
-    return new Map((rows as { table_name: string; version: number }[]).map((r) => [r.table_name, Number(r.version)]));
+    return toVersions((await client.query(VERSIONS_SQL)).rows);
 }
 
 async function hydrate() {
     const client = await pool().connect();
     try {
-        await client.query("begin isolation level repeatable read read only");
-        S.versions = await readVersions(client);
-        await loadTables(client, TABLES);
-        await client.query("commit");
+        S.versions = await loadTables(client, TABLES);
         const rows = TABLES.reduce((n, t) => n + (S.snapshot.get(t.table)?.rows.size ?? 0), 0);
         if (rows === 0) console.warn("[db] Supabase crm schema is empty — run `npm run db:seed` to load the demo data");
         else console.log(`[db] loaded ${rows} rows from Supabase (${TABLES.length} tables)`);
-    } catch (e) {
-        await client.query("rollback").catch(() => {});
-        throw e;
     } finally {
         client.release();
     }
@@ -208,10 +226,7 @@ export async function ensureFresh(): Promise<void> {
                 const remote = await readVersions(client);
                 const stale = TABLES.filter((t) => (remote.get(t.table) ?? 0) !== (S.versions.get(t.table) ?? 0));
                 if (stale.length) {
-                    await client.query("begin isolation level repeatable read read only");
-                    const fresh = await readVersions(client);
-                    await loadTables(client, stale);
-                    await client.query("commit");
+                    const fresh = await loadTables(client, stale);
                     for (const t of stale) S.versions.set(t.table, fresh.get(t.table) ?? 0);
                 }
             } finally {

@@ -31,7 +31,9 @@ export function pool(): Pool {
             // and release idle connections fast, or the Supabase pooler runs out of clients
             // (EMAXCONNSESSION). Use the transaction pooler (port 6543) in DATABASE_URL there.
             max: Number(process.env.DATABASE_POOL_MAX) || (process.env.VERCEL ? 2 : 5),
-            idleTimeoutMillis: process.env.VERCEL ? 5_000 : 30_000,
+            // Elsewhere keep them open: reconnecting to Supabase (TLS + auth) takes most of a second.
+            idleTimeoutMillis: process.env.VERCEL ? 5_000 : 5 * 60_000,
+            keepAlive: true,
             allowExitOnIdle: !!process.env.VERCEL,
             connectionTimeoutMillis: 10_000,
             types: typeConfig,
