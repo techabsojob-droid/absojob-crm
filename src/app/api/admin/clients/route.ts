@@ -13,9 +13,14 @@ export async function GET(request: Request) {
     if ("error" in auth) return auth.error;
     const me = auth.user;
 
-    // Super Admin: every client; TA Manager / recruiter: only clients assigned to them
+    // Super Admin: every client; TA Manager / recruiter: only clients they work with
     const visible = accessibleClientIds(me);
     const dbClients = (await getClientsFromDb(me.orgId)).filter((c) => visible.has(c.id));
+
+    // Recruiters don't manage clients: names only, for filters and pickers
+    if (me.role === "TA_RECRUITER") {
+        return NextResponse.json(dbClients.map((c) => ({ id: c.id, companyName: c.companyName })));
+    }
 
     let list = dbClients.map((c) => {
         const clientJobs = jobs.filter((j) => j.clientId === c.id);

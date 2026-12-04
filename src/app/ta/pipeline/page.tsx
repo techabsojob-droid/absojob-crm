@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, Badge, SectionCard, EmptyState, ModalShell, StatCard } from "@/components/shared/ui";
+import ShareDialog, { WhatsAppButton } from "@/components/ta/ShareDialog";
 import AddCandidateDialog from "@/components/ta/AddCandidateDialog";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { canTransition, stageLabel, type ApplicationStage } from "@/lib/types";
@@ -63,13 +64,14 @@ export default function TaPipelinePage() {
     const [jobFilter, setJobFilter] = useState("ALL");
     const [stageFilter, setStageFilter] = useState("ALL");
     const [agingFilter, setAgingFilter] = useState("ALL");
-    const [mineOnly, setMineOnly] = useState(false);
+    const [mineToggle, setMineToggle] = useState(false);
 
     // Drag and Drop State for Real Kanban Board
     const [draggedAppId, setDraggedAppId] = useState<string | null>(null);
     const [activeDropStage, setActiveDropStage] = useState<string | null>(null);
 
     // Modals & Drawers
+    const [shareApp, setShareApp] = useState<string | null>(null);
     const [previewApp, setPreviewApp] = useState<any>(null);
     const [addModalOpen, setAddModalOpen] = useState(false);
     const [bulkMoveModalOpen, setBulkMoveModalOpen] = useState(false);
@@ -80,6 +82,8 @@ export default function TaPipelinePage() {
     const [offerForm, setOfferForm] = useState({ offeredCtcLpa: "", joiningDate: "", expiryDate: "" });
     const { user } = useAuth();
     const isManager = user?.role === "SUPER_ADMIN" || user?.role === "TA_MANAGER";
+    // Recruiters work on their own candidates; only leads can switch to everyone's
+    const mineOnly = !isManager || mineToggle;
     const { data: teamMembers } = useQuery<{ users: { id: string; name: string }[] }>({
         queryKey: ["team-members"],
         queryFn: () => api("/api/admin/team-members"),
@@ -96,6 +100,7 @@ export default function TaPipelinePage() {
             if (!res.ok) throw new Error("Failed to fetch pipeline");
             return res.json();
         },
+        enabled: !!user,
         refetchInterval: 20000,
     });
 
@@ -384,7 +389,7 @@ export default function TaPipelinePage() {
                             onChange={(e) => setJobFilter(e.target.value)}
                             className="px-2.5 py-1.5 bg-neutral-50 border border-neutral-200 rounded-md text-xs font-semibold text-neutral-700 outline-none hover:bg-neutral-100 cursor-pointer max-w-[200px] truncate"
                         >
-                            <option value="ALL">All Jobs ({rawList.length})</option>
+                            <option value="ALL">Job Openings ({jobList.length})</option>
                             {jobList.map((j: any) => (
                                 <option key={j.id} value={j.id}>{j.title}</option>
                             ))}
@@ -415,15 +420,17 @@ export default function TaPipelinePage() {
                         </select>
 
                         {/* Mine only toggle */}
-                        <button
-                            onClick={() => setMineOnly(!mineOnly)}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors border ${mineOnly
-                                ? "bg-primary text-white border-primary"
-                                : "bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100"
-                                }`}
-                        >
-                            {mineOnly ? "Showing: My Candidates" : "All Recruiters"}
-                        </button>
+                        {isManager && (
+                            <button
+                                onClick={() => setMineToggle(!mineToggle)}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors border ${mineOnly
+                                    ? "bg-primary text-white border-primary"
+                                    : "bg-neutral-50 text-neutral-600 border-neutral-200 hover:bg-neutral-100"
+                                    }`}
+                            >
+                                {mineOnly ? "Showing: My Candidates" : "All Recruiters"}
+                            </button>
+                        )}
 
                         {/* View Switcher */}
                         <div className="flex items-center bg-neutral-100 p-0.5 rounded-xl border border-neutral-200/60">
@@ -979,6 +986,7 @@ export default function TaPipelinePage() {
                                 <div className="flex items-center gap-2">
                                     <Phone size={13} className="text-neutral-400" />
                                     <span>{previewApp.candidatePhone || "—"}</span>
+                                    <WhatsAppButton label={`Message ${previewApp.candidateName} on WhatsApp or email`} onClick={() => setShareApp(previewApp.id)} className="ml-auto -my-1.5" />
                                 </div>
                             </div>
 
@@ -1176,6 +1184,7 @@ export default function TaPipelinePage() {
                     </form>
                 </ModalShell>
             )}
+            {shareApp && <ShareDialog target={{ applicationId: shareApp }} onClose={() => setShareApp(null)} />}
         </div>
     );
 }

@@ -20,6 +20,7 @@ import {
     LineChart, Line, AreaChart, Area
 } from "recharts";
 import { MyWork } from "@/components/tasks/TaskWidgets";
+import { TaskCalendar } from "@/components/tasks/TaskCalendar";
 
 const ATT_COLORS: Record<string, string> = {
     present: "#1E9367",
@@ -138,6 +139,8 @@ export default function HrDashboardPage() {
                     </Link>
                 </div>
             </div>
+
+            <TaskCalendar />
 
             {/* Filter Toolbar Bar */}
             <div className="bg-white p-3 rounded-2xl border border-neutral-200/80 shadow-xs flex items-center gap-3 flex-wrap text-xs">

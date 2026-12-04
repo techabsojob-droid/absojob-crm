@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Badge, StatCard } from "@/components/shared/ui";
 import { ActionDialog, StatusPill, type ActionKind } from "@/components/ta/requisition/RequisitionActions";
+import ShareDialog, { WhatsAppButton } from "@/components/ta/ShareDialog";
 import { useAuth } from "@/lib/auth";
 import { canCreateRequisition } from "@/lib/access";
 import { api } from "@/lib/api";
@@ -62,6 +63,7 @@ export default function TaRequisitionsPage() {
     const [moreFilters, setMoreFilters] = useState(false);
     const [sort, setSort] = useState<{ key: keyof Row; dir: 1 | -1 }>({ key: "createdAt", dir: -1 });
     const [page, setPage] = useState(1);
+    const [shareId, setShareId] = useState<string | null>(null);
     const [menuFor, setMenuFor] = useState<string | null>(null);
     const [action, setAction] = useState<{ kind: ActionKind; job: Row } | null>(null);
     const [view, setView] = useState<"table" | "cards">("table");
@@ -139,7 +141,7 @@ export default function TaRequisitionsPage() {
         const blob = new Blob([`﻿${[head.join(","), ...lines].join("\r\n")}`], { type: "text/csv;charset=utf-8" });
         const a = document.createElement("a");
         a.href = URL.createObjectURL(blob);
-        a.download = `all-openings-${new Date().toISOString().slice(0, 10)}.csv`;
+        a.download = `job-openings-${new Date().toISOString().slice(0, 10)}.csv`;
         a.click();
         URL.revokeObjectURL(a.href);
     };
@@ -148,10 +150,11 @@ export default function TaRequisitionsPage() {
     const th = { sort, onSort: sortBy };
     return (
         <div className="space-y-5 pb-16 max-w-[1600px] mx-auto">
+            {shareId && <ShareDialog target={{ jobId: shareId }} onClose={() => setShareId(null)} />}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
-                    <h1 className="text-[22px] leading-tight font-semibold tracking-tight text-neutral-900">All Openings</h1>
-                    <p className="text-[13px] text-neutral-500 mt-1">Every opening you can work on — by industry, client and location, with ownership, approval and hiring progress.</p>
+                    <h1 className="text-[22px] leading-tight font-semibold tracking-tight text-neutral-900">Job Openings</h1>
+                    <p className="text-[13px] text-neutral-500 mt-1">Only the openings you have access to — by industry, client and location, with ownership, approval and hiring progress.</p>
                 </div>
                 <div className="flex items-center gap-2">
                     <button type="button" onClick={exportCsv} className="h-10 px-3.5 rounded-xl border border-neutral-200 bg-white text-sm font-semibold text-neutral-700 hover:bg-neutral-50 flex items-center gap-1.5"><Download size={15} /> Export</button>
@@ -189,9 +192,11 @@ export default function TaRequisitionsPage() {
                     <select value={priority} onChange={(e) => { setPriority(e.target.value); setPage(1); }} className={sel} aria-label="Priority">
                         <option value="">All priorities</option>{PRIORITIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
                     </select>
-                    <select value={recruiterId} onChange={(e) => { setRecruiterId(e.target.value); setPage(1); }} className={`${sel} max-w-[170px]`} aria-label="Recruiter">
-                        <option value="">All recruiters</option>{recruiters.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                    </select>
+                    {isManager && (
+                        <select value={recruiterId} onChange={(e) => { setRecruiterId(e.target.value); setPage(1); }} className={`${sel} max-w-[170px]`} aria-label="Recruiter">
+                            <option value="">All recruiters</option>{recruiters.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        </select>
+                    )}
                     <div className="flex items-center bg-neutral-100 rounded-xl p-0.5" role="group" aria-label="View">
                         {([["table", List, "Table"], ["cards", LayoutGrid, "Cards"]] as const).map(([v, Icon, l]) => (
                             <button key={v} type="button" onClick={() => setView(v)} aria-pressed={view === v}
@@ -248,9 +253,9 @@ export default function TaRequisitionsPage() {
                                     <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
                                         {rows.map((j) => (
                                             <JobCard key={j.id} job={j}
-                                                menu={<RowMenu job={j} open={menuFor === j.id} onToggle={() => setMenuFor(menuFor === j.id ? null : j.id)} onClose={() => setMenuFor(null)} isManager={isManager}
+                                                menu={<>{isOpen(j.status) && <WhatsAppButton label={`Share ${j.title} on WhatsApp or email`} onClick={() => setShareId(j.id)} />}<RowMenu job={j} open={menuFor === j.id} onToggle={() => setMenuFor(menuFor === j.id ? null : j.id)} onClose={() => setMenuFor(null)} isManager={isManager}
                                                     onAction={(kind) => { setMenuFor(null); setAction({ kind, job: j }); }}
-                                                    onNavigate={(href) => { setMenuFor(null); router.push(href); }} />} />
+                                                    onNavigate={(href) => { setMenuFor(null); router.push(href); }} /></>} />
                                         ))}
                                     </div>
                                 ) : (
@@ -270,8 +275,11 @@ export default function TaRequisitionsPage() {
                                                 return (
                                                     <tr key={j.id} className="hover:bg-neutral-50/60 align-top">
                                                         <td className="py-3 px-3 font-mono text-[11px] font-bold text-neutral-500 whitespace-nowrap">{requisitionLabel(j)}</td>
-                                                        <td className="py-3 px-3 min-w-[200px]">
-                                                            <Link href={`/ta/requisitions/${j.id}`} className="font-bold text-[13px] text-neutral-900 hover:text-primary line-clamp-1">{j.title}</Link>
+                                                        <td className="py-3 px-3 min-w-[230px]">
+                                                            <div className="flex items-start justify-between gap-1">
+                                                                <Link href={`/ta/requisitions/${j.id}`} className="font-bold text-[13px] text-neutral-900 hover:text-primary line-clamp-1">{j.title}</Link>
+                                                                {isOpen(j.status) && <WhatsAppButton label={`Share ${j.title} on WhatsApp or email`} onClick={() => setShareId(j.id)} className="-my-1.5 shrink-0" />}
+                                                            </div>
                                                             <p className="text-[11px] text-neutral-400">{optLabel(EMPLOYMENT_TYPES, j.employmentType)} · {j.totalCandidates} candidate(s)</p>
                                                         </td>
                                                         <td className="py-3 px-3 max-w-[160px]"><span className="block font-semibold text-neutral-800 truncate">{j.clientName}</span><span className="block text-[11px] text-neutral-400 truncate">{industryOf(j)}</span></td>
@@ -288,7 +296,7 @@ export default function TaRequisitionsPage() {
                                                         <td className={`py-3 px-3 whitespace-nowrap ${late ? "text-red-600 font-semibold" : "text-neutral-600"}`}>{fmtDate(j.targetCloseDate)}</td>
                                                         <td className="py-3 px-3"><StatusPill status={j.status} /></td>
                                                         <td className="py-3 px-3 whitespace-nowrap text-neutral-500">{fmtDate(postedOf(j))}</td>
-                                                        <td className="py-3 px-3 text-right">
+                                                        <td className="py-3 px-3 text-right whitespace-nowrap">
                                                             <RowMenu job={j} open={menuFor === j.id} onToggle={() => setMenuFor(menuFor === j.id ? null : j.id)} onClose={() => setMenuFor(null)} isManager={isManager}
                                                                 onAction={(kind) => { setMenuFor(null); setAction({ kind, job: j }); }}
                                                                 onNavigate={(href) => { setMenuFor(null); router.push(href); }} />

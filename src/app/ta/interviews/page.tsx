@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, StatCard, Badge, SectionCard, ModalShell, EmptyState } from "@/components/shared/ui";
+import ShareDialog, { WhatsAppButton } from "@/components/ta/ShareDialog";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 
 const ROUNDS = [
@@ -35,6 +36,7 @@ export default function TaInterviewsPage() {
     const [scheduleOpen, setScheduleOpen] = useState(false);
     const [feedbackOpen, setFeedbackOpen] = useState(false);
     const [rescheduleOpen, setRescheduleOpen] = useState(false);
+    const [shareInterview, setShareInterview] = useState<string | null>(null);
     const [selectedInterview, setSelectedInterview] = useState<any>(null);
 
     // Schedule form
@@ -107,8 +109,9 @@ export default function TaInterviewsPage() {
             }
             return res.json();
         },
-        onSuccess: () => {
-            toast.success("Interview scheduled & meeting link generated! 📅");
+        onSuccess: (created: { id?: string }) => {
+            toast.success("Interview scheduled. Send the details to the candidate.");
+            if (created?.id) setShareInterview(created.id);
             setScheduleOpen(false);
             setScheduleForm({
                 applicationId: "",
@@ -168,7 +171,8 @@ export default function TaInterviewsPage() {
             return res.json();
         },
         onSuccess: () => {
-            toast.success("Interview rescheduled and participants updated! 🔄");
+            toast.success("Interview rescheduled. Send the new time to the candidate.");
+            if (selectedInterview?.id) setShareInterview(selectedInterview.id);
             setRescheduleOpen(false);
             setSelectedInterview(null);
             qc.invalidateQueries({ queryKey: ["ta-interviews-all"] });
@@ -574,6 +578,9 @@ export default function TaInterviewsPage() {
 
                                     {/* Right Actions */}
                                     <div className="flex items-center gap-2 self-start">
+                                        {["SCHEDULED", "RESCHEDULED"].includes(inv.status) && (
+                                            <WhatsAppButton label={`Send interview details to ${inv.candidateName} on WhatsApp or email`} onClick={() => setShareInterview(inv.id)} />
+                                        )}
                                         {/* Submit Feedback if pending */}
                                         {inv.status !== "COMPLETED" && inv.status !== "CANCELLED" && (
                                             <button
@@ -933,6 +940,7 @@ export default function TaInterviewsPage() {
                     </form>
                 </ModalShell>
             )}
+            {shareInterview && <ShareDialog target={{ interviewId: shareInterview }} onClose={() => setShareInterview(null)} />}
         </div>
     );
 }

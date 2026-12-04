@@ -1,20 +1,22 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/mock/server";
 import { jobs, clients, referrals } from "@/lib/mock/data";
-import { referralIncentiveFor } from "@/lib/mock/pipeline";
+import { canAccessJob, referralIncentiveFor } from "@/lib/mock/pipeline";
 import { jobOverviewFor } from "@/lib/mock/job-overview";
 
 const OPEN = ["APPROVED", "SOURCING", "SCREENING", "CLIENT_REVIEW", "INTERVIEWING", "OFFER_STAGE"];
 
 // Open requisitions a team lead has published to the job listing (no internal notes, fees or budgets beyond the advertised range).
 // Requisitions created before publishing existed have no flag and stay listed.
+// Recruiters and TA Managers only get the openings they can access; employees and partners refer for any published one.
 export async function GET() {
     const auth = await requireRole();
     if ("error" in auth) return auth.error;
     const me = auth.user;
 
+    const taRole = me.role === "TA_RECRUITER" || me.role === "TA_MANAGER";
     const list = jobs
-        .filter((j) => j.orgId === me.orgId && j.published !== false && OPEN.includes(j.status) && j.filled < j.openings)
+        .filter((j) => j.orgId === me.orgId && j.published !== false && OPEN.includes(j.status) && j.filled < j.openings && (!taRole || canAccessJob(me, j)))
         .map((j) => ({
             id: j.id,
             requisitionCode: j.requisitionCode ?? null,

@@ -36,7 +36,7 @@ export default function PortalReferralsPage() {
             </div>
             <div className="flex flex-wrap gap-1.5">{FILTERS.map((f) => <button key={f} onClick={() => setFilter(f)} className={`px-3 py-1.5 rounded-xl text-xs font-bold ${filter === f ? "bg-primary text-white" : "bg-neutral-100 text-neutral-600"}`}>{f.replace("_", " ")}{f !== "ALL" ? ` (${data.referrals.filter((r) => r.status === f).length})` : ""}</button>)}</div>
             <SectionCard>
-                {list.length === 0 ? <EmptyState icon={Gift} message={data.referrals.length ? "No referrals in this state." : "You haven't referred anyone yet. Browse Open Jobs to get started."} action={<Link href="/portal/jobs" className="text-xs font-bold text-primary">Browse open jobs →</Link>} /> : (
+                {list.length === 0 ? <EmptyState icon={Gift} message={data.referrals.length ? "No referrals in this state." : "You haven't referred anyone yet. Browse Job Openings to get started."} action={<Link href="/portal/jobs" className="text-xs font-bold text-primary">Browse open jobs →</Link>} /> : (
                     <ul className="divide-y divide-neutral-100">
                         {list.map((r) => (
                             <li key={r.id}>

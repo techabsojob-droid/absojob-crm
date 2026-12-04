@@ -18,12 +18,12 @@ function localDay(offset: number) {
 const field = "w-full px-3 py-2 text-xs bg-neutral-50 border border-neutral-200 rounded-xl outline-none focus:ring-2 focus:ring-primary/20";
 const label = "block text-[11px] font-bold text-neutral-600 mb-1";
 
-export function CreateTaskModal({ meta, onClose, onCreated, initial }: { meta: TaskMeta; onClose: () => void; onCreated: (t: TaskRow) => void; initial?: { relatedType?: LinkType; relatedId?: string; title?: string; assignedToId?: string } }) {
+export function CreateTaskModal({ meta, onClose, onCreated, initial }: { meta: TaskMeta; onClose: () => void; onCreated: (t: TaskRow) => void; initial?: { relatedType?: LinkType; relatedId?: string; title?: string; assignedToId?: string; dueDate?: string } }) {
     const qc = useQueryClient();
     const [quickDates] = useState(() => ([["Today", localDay(0)], ["Tomorrow", localDay(1)], ["+1 week", localDay(7)]] as const));
     const [f, setF] = useState({
         type: "TASK", title: "", description: "", assignedToId: meta.me.id, priority: "MEDIUM", status: "TODO",
-        labels: [] as string[], startDate: "", dueDate: "", estimateHours: "", watcherIds: [] as string[],
+        labels: [] as string[], startDate: "", dueDate: initial?.dueDate ?? "", estimateHours: "", watcherIds: [] as string[],
         relatedType: (initial?.relatedType ?? "") as "" | LinkType, relatedId: initial?.relatedId ?? "",
         ...(initial?.title ? { title: initial.title } : {}),
         ...(initial?.assignedToId ? { assignedToId: initial.assignedToId } : {}),

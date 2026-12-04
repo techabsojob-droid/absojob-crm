@@ -24,6 +24,7 @@ interface AttendanceRecordEnriched {
     department: string;
     employeeCode: string;
     hoursWorked: number;
+    pausedMinutes?: number;
     isLate: boolean;
     overtimeHours: number;
 }
@@ -263,6 +264,7 @@ function AttendanceContent() {
                                                 <td className="py-3.5 px-2 font-medium text-neutral-800">{formatTime(r.checkOut)}</td>
                                                 <td className="py-3.5 px-2 font-semibold text-neutral-900">
                                                     {r.hoursWorked > 0 ? `${r.hoursWorked} hrs` : "—"}
+                                                    {!!r.pausedMinutes && <span className="block text-[10px] font-medium text-neutral-500">{r.pausedMinutes} min break / away</span>}
                                                 </td>
                                                 <td className="py-3.5 px-2">
                                                     <Badge value={r.status} />

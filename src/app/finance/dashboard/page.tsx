@@ -9,6 +9,7 @@ import { BilledCollectedChart, HorizontalBars } from "@/components/finance/Chart
 import { money } from "@/components/finance/kit";
 import { api } from "@/lib/api";
 import { MyWork } from "@/components/tasks/TaskWidgets";
+import { TaskCalendar } from "@/components/tasks/TaskCalendar";
 
 interface Dash {
     kpis: Record<string, number>;
@@ -30,6 +31,8 @@ export default function FinanceDashboard() {
     return (
         <div className="space-y-6">
             <PageHeader title="Finance Overview" subtitle="Cash, receivables and payables across placements, contract staffing, payroll and expenses" />
+
+            <TaskCalendar />
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 <StatCard label="Cash in bank (books)" value={money(k.cash)} icon={Landmark} tone="primary" hint={data.bankBalances.map((b) => `${b.account.replace("Bank - ", "")}: ${money(b.balance)}`).join(" · ")} href="/finance/bank" />

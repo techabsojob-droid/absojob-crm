@@ -18,6 +18,8 @@ import JobExportMenu from "@/components/shared/JobExportMenu";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { RelatedTasks } from "@/components/tasks/TaskWidgets";
 import { LogCallModal, CALL_STATUS, CALL_NEXT_ACTION } from "@/components/ta/CallLog";
+import ShareDialog, { WhatsAppButton, type ShareTarget } from "@/components/ta/ShareDialog";
+import WhatsAppIcon from "@/components/shared/WhatsAppIcon";
 import AddCandidateDialog from "@/components/ta/AddCandidateDialog";
 import { ago } from "@/components/finance/kit";
 import { requisitionLabel } from "@/lib/fit";
@@ -70,6 +72,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
     const [appFilter, setAppFilter] = useState("ACTIVE");
     const [appSearch, setAppSearch] = useState("");
     const [addOpen, setAddOpen] = useState(false);
+    const [share, setShare] = useState<ShareTarget | null>(null);
     const [callFor, setCallFor] = useState<any>(null);
 
     // Query for Job 360 Details
@@ -180,7 +183,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
         return (
             <div className="space-y-6 max-w-[1600px] mx-auto pb-16">
                 <Link href="/ta/requisitions" className="inline-flex items-center gap-2 text-xs font-bold text-neutral-600 hover:text-primary">
-                    <ArrowLeft size={16} /> Back to All Openings
+                    <ArrowLeft size={16} /> Back to Job Openings
                 </Link>
                 <SectionCard>
                     <EmptyState icon={AlertTriangle} message="Requisition not found or could not be loaded." />
@@ -213,7 +216,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                         <Link
                             href="/ta/requisitions"
                             className="p-2 rounded-xl border border-neutral-200 text-neutral-500 hover:text-neutral-900 hover:bg-neutral-50 transition-colors"
-                            title="Back to All Openings"
+                            title="Back to Job Openings"
                         >
                             <ArrowLeft size={16} />
                         </Link>
@@ -271,6 +274,9 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                         {canManage && !["CLOSED", "CANCELLED", "FULFILLED"].includes(job.status) && (
                             <button onClick={() => setDialog("cancel")} className="px-3.5 py-2 border border-red-200 rounded-xl text-xs font-bold text-red-600 hover:bg-red-50 flex items-center gap-1.5"><X size={14} /> Cancel</button>
                         )}
+                        <button type="button" onClick={() => setShare({ jobId: job.id })} className="px-3.5 py-2 bg-[#128C4A] hover:bg-[#0E7A40] text-white rounded-md text-xs font-semibold flex items-center gap-1.5">
+                            <WhatsAppIcon size={14} /> Share &amp; apply link
+                        </button>
                         <JobExportMenu jobId={job.id} />
                         <Link
                             href={`/ta/pipeline?jobId=${job.id}`}
@@ -407,7 +413,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                     actions={<>
                         <JobIconButton label="Open pipeline" href={`/ta/pipeline?jobId=${job.id}`}><GitBranch size={17} /></JobIconButton>
                         <JobIconButton label="View candidates" onClick={() => setActiveTab("applications")}><Users size={17} /></JobIconButton>
-                        <JobIconButton label="Copy job link" onClick={() => { navigator.clipboard?.writeText(window.location.href).then(() => toast.success("Job link copied"), () => toast.error("Couldn't copy the link")); }}><Link2 size={17} /></JobIconButton>
+                        <JobIconButton label="Copy CRM link (for your team)" onClick={() => { navigator.clipboard?.writeText(window.location.href).then(() => toast.success("CRM link copied. Only your team can open it."), () => toast.error("Couldn't copy the link")); }}><Link2 size={17} /></JobIconButton>
                         {acceptingCandidates && <JobIconButton label="Add candidate" onClick={() => setAddOpen(true)}><UserPlus size={17} /></JobIconButton>}
                         <JobIconButton label="Documents" onClick={() => setActiveTab("documents")}><FileText size={17} /></JobIconButton>
                     </>} />
@@ -670,6 +676,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                                             <td className="py-3 px-3 text-neutral-600">{c.recruiterName}</td>
                                             <td className="py-3 px-3 text-neutral-500">{new Date(c.createdAt).toLocaleDateString("en-IN")}<p className="text-[10px] text-neutral-400">{c.daysInStage}d in stage</p></td>
                                             <td className="py-3 px-4 text-right whitespace-nowrap">
+                                                <WhatsAppButton label={`Message ${c.candidateName} on WhatsApp or email`} onClick={() => setShare({ applicationId: c.id })} className="mr-1" />
                                                 <button
                                                     onClick={() => setCallFor(c)}
                                                     className="px-2.5 py-1 bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white rounded-lg text-[11px] font-bold transition-colors mr-1.5"
@@ -1106,6 +1113,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
             )}
 
             {/* Log a call against one application */}
+            {share && <ShareDialog target={share} onClose={() => setShare(null)} />}
             {callFor && (
                 <LogCallModal
                     candidateId={callFor.candidateId}

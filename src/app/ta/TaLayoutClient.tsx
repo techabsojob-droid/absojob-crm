@@ -10,7 +10,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { kpiSection } from "@/lib/access";
 
-const MANAGER_ONLY = new Set(["/ta/approvals", "/ta/reports", "/ta/partners", "/ta/requisitions/new"]);
+const MANAGER_ONLY = new Set(["/ta/approvals", "/ta/reports", "/ta/partners", "/ta/requisitions/new", "/ta/clients"]);
 
 const TA_NAV_GROUPS: NavGroup[] = [
     {
@@ -24,7 +24,7 @@ const TA_NAV_GROUPS: NavGroup[] = [
         groupTitle: "RECRUITMENT",
         items: [
             { label: "Create Requisition", icon: FilePlus2, href: "/ta/requisitions/new", tooltipHint: "Raise a new job requisition (save as draft or submit)" },
-            { label: "All Openings", icon: Briefcase, href: "/ta/requisitions", badgeKey: "requisitions", badgeTone: "amber", tooltipHint: "Every opening you can work on — filter by industry, client, location, experience, status and more" },
+            { label: "Job Openings", icon: Briefcase, href: "/ta/requisitions", badgeKey: "requisitions", badgeTone: "amber", tooltipHint: "Every opening you can work on — filter by industry, client, location, experience, status and more" },
             { label: "Pipeline", icon: GitBranch, href: "/ta/pipeline", badgeKey: "pipeline", badgeTone: "neutral", tooltipHint: "Candidates requiring next action" },
             { label: "Candidates", icon: Users, href: "/ta/candidates", badgeKey: "candidates", badgeTone: "emerald", tooltipHint: "Total talent pool" },
             { label: "Calls", icon: PhoneCall, href: "/ta/calls", tooltipHint: "Log calls with feedback and review call history" },
@@ -61,11 +61,13 @@ const TA_NAV_GROUPS: NavGroup[] = [
 
 export default function TaLayoutClient({ children }: { children: React.ReactNode }) {
     const { user } = useAuth();
-    // Recruiters don't approve requisitions; hide manager-only entries for them
+    // Recruiters don't approve requisitions or manage clients; hide manager-only entries for them
     // The KPI entry is named for what this person sees (their own, their team's or everyone's)
     const kpi = kpiSection(user?.role);
     const groups = TA_NAV_GROUPS.map((g) => ({
         ...g,
+        // Only message templates are left in this group for recruiters
+        groupTitle: user?.role === "TA_RECRUITER" && g.groupTitle === "CLIENTS & PARTNERS" ? "COMMUNICATION" : g.groupTitle,
         items: g.items
             .filter((i) => user?.role !== "TA_RECRUITER" || !MANAGER_ONLY.has(i.href))
             .map((i) => (i.href === "/ta/kpis" ? { ...i, label: kpi.title, tooltipHint: kpi.hint } : i)),

@@ -495,6 +495,7 @@ export async function PATCH(
 
 function sourceLabel(source: string, referrerName?: string | null): string {
     const map: Record<string, string> = {
+        APPLY_LINK: "Job apply link",
         AGENT_REFERRAL: referrerName ? `Referred by ${referrerName}` : "Agent Referral",
         JOB_PORTAL: "Job Portal (Naukri / Indeed)",
         LINKEDIN: "LinkedIn Sourcing",

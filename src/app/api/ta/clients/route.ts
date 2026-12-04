@@ -4,21 +4,14 @@ import { requireRole } from "@/lib/mock/server";
 import { applications, candidates, clientCommunications, clients, jobs, tasks, users, addAudit, nextIds } from "@/lib/mock/data";
 import { bad, body } from "@/lib/mock/fin/http";
 import { sendEmail } from "@/lib/mock/finance";
-import { accessibleClientIds, canAccessJob, hasOrgWideRecruitmentAccess, isRecruitmentManager, mappedClientIds } from "@/lib/mock/pipeline";
+import { canAccessJob, mappedClientIds } from "@/lib/mock/pipeline";
 import { istNow } from "@/lib/mock/ess";
 import { countEvents, kpiEvents } from "@/lib/mock/kpi";
 import { esc } from "@/lib/mock/recruiter";
 
-const TA = ["SUPER_ADMIN", "TA_MANAGER", "TA_RECRUITER"] as const;
+// Client management belongs to TA Managers (their mapped clients) and Super Admin (all); recruiters have no access
+const MANAGERS = ["SUPER_ADMIN", "TA_MANAGER"] as const;
 const OPEN = ["APPROVED", "SOURCING", "SCREENING", "CLIENT_REVIEW", "INTERVIEWING", "OFFER_STAGE"];
-
-/**
- * "My Clients": a TA Manager gets the clients mapped to them (Super Admin: all); a recruiter
- * gets the clients of requisitions assigned to them (and clients they account-manage).
- */
-function myClientIds(me: Parameters<typeof isRecruitmentManager>[0]) {
-    return me.role === "TA_MANAGER" || hasOrgWideRecruitmentAccess(me) ? mappedClientIds(me) : accessibleClientIds(me);
-}
 
 const FUNNEL: { key: string; label: string; stages: string[] }[] = [
     { key: "sourcing", label: "Sourcing", stages: ["SOURCED", "CONTACTED", "SCREENING"] },
@@ -33,10 +26,10 @@ const CLOSED_APP = ["JOINED", "REJECTED", "BACKED_OUT", "NOT_INTERESTED", "WITHD
 // GET — clients the user recruits for: contacts, requisitions, recruiters, candidate progress,
 // performance, pending CV feedback and communication log
 export async function GET() {
-    const auth = await requireRole(...TA);
+    const auth = await requireRole(...MANAGERS);
     if ("error" in auth) return auth.error;
     const me = auth.user;
-    const ids = myClientIds(me);
+    const ids = mappedClientIds(me);
     const subs = candidates.filter((c) => c.orgId === me.orgId).flatMap((c) => (c.clientSubmissions ?? []).map((s) => ({ ...s, candidateId: c.id, candidateName: c.name })));
     const today = istNow().date;
     const monthStart = `${today.slice(0, 7)}-01`;
@@ -91,13 +84,13 @@ export async function GET() {
 
 // POST { clientId, channel, subject, body, jobId?, nextFollowUpDate?, direction?, send? } — log (and optionally email) a client interaction
 export async function POST(request: Request) {
-    const auth = await requireRole(...TA);
+    const auth = await requireRole(...MANAGERS);
     if ("error" in auth) return auth.error;
     const me = auth.user;
     const b = await body(request);
     const client = clients.find((c) => c.id === b.clientId && c.orgId === me.orgId);
     if (!client) return NextResponse.json({ error: "Client not found" }, { status: 404 });
-    if (!myClientIds(me).has(client.id)) return NextResponse.json({ error: "This client is not assigned to you" }, { status: 403 });
+    if (!mappedClientIds(me).has(client.id)) return NextResponse.json({ error: "This client is not assigned to you" }, { status: 403 });
     if (!["EMAIL", "PHONE", "MEETING", "WHATSAPP"].includes(b.channel)) return bad("Invalid channel");
     const subject = String(b.subject ?? "").trim();
     const text = String(b.body ?? "").trim();

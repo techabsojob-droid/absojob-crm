@@ -249,6 +249,10 @@ export interface JobRequisition {
   published?: boolean; // listed on the internal job listing (undefined = legacy, listed)
   publishedAt?: string | null;
   publishedById?: string | null;
+  // Public apply page (/apply/<token>): created the first time someone shares the opening
+  applyToken?: string | null;
+  applyLinkOff?: boolean;
+  applyShowClient?: boolean; // client name is hidden from the public page unless a team lead turns this on
   priority: JobPriority;
   priorityReason?: string;
   openings: number;
@@ -298,7 +302,7 @@ export interface JobRequisition {
 
 // ─── Candidates & Applications ────────────────────────────────
 
-export type CandidateSource = "AGENT_REFERRAL" | "JOB_PORTAL" | "LINKEDIN" | "WALK_IN" | "DATABASE" | "CAMPUS" | "OTHER";
+export type CandidateSource = "APPLY_LINK" | "AGENT_REFERRAL" | "JOB_PORTAL" | "LINKEDIN" | "WALK_IN" | "DATABASE" | "CAMPUS" | "OTHER";
 export type ApplicationStage =
   | "SOURCED" // shown as "New Lead"
   | "CONTACTED"
@@ -649,6 +653,7 @@ export interface Application {
   stageBeforeHold?: ApplicationStage | null;
   expectedJoinDate?: string | null;
   actualJoinDate?: string | null;
+  appliedVia?: "WHATSAPP" | "EMAIL" | "LINK"; // came in through the public apply page
   createdAt: string;
   updatedAt: string;
 }
@@ -863,6 +868,13 @@ export interface Payout {
 
 // ─── Workforce — Attendance & Leave ──────────────────────────
 
+/** Time not worked: lunch, a pause the person started, or the computer asleep / locked (AWAY, recorded automatically). */
+export interface AttendanceBreak {
+  type: "LUNCH" | "PAUSE" | "AWAY";
+  start: string;
+  end: string | null; // null = still running
+}
+
 export interface AttendanceRecord {
   id: string;
   orgId: string;
@@ -874,6 +886,7 @@ export interface AttendanceRecord {
   mode?: "OFFICE" | "WFH";
   lateByMinutes?: number;
   workedOnOffDay?: boolean; // punched on a week-off / holiday → earns comp-off
+  breaks?: AttendanceBreak[]; // not counted as worked time
 }
 
 export type LeaveType = "CASUAL" | "SICK" | "EARNED" | "UNPAID" | "COMP_OFF" | "MATERNITY" | "PATERNITY";

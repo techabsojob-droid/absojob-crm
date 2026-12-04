@@ -34,7 +34,7 @@ export async function GET() {
     }).sort((a, b) => b.joined - a.joined || b.conversionRate - a.conversionRate);
 
     // 2. Source effectiveness
-    const sourceCounts = ["AGENT_REFERRAL", "JOB_PORTAL", "LINKEDIN", "WALK_IN", "DATABASE", "CAMPUS", "OTHER"].map((src) => ({
+    const sourceCounts = ["APPLY_LINK", "AGENT_REFERRAL", "JOB_PORTAL", "LINKEDIN", "WALK_IN", "DATABASE", "CAMPUS", "OTHER"].map((src) => ({
         source: src,
         candidates: candidates.filter((c) => c.orgId === me.orgId && c.source === src).length,
     }));

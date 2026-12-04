@@ -284,7 +284,7 @@ export default function AdminJobsPage() {
     return (
         <div className="space-y-6">
             <PageHeader
-                title="Job Requisitions"
+                title="Job Openings"
                 subtitle="Create, manage and monitor the complete lifecycle of client hiring mandates."
                 action={
                     <div className="flex items-center gap-3">

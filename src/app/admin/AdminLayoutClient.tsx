@@ -17,7 +17,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     {
         groupTitle: "RECRUITMENT",
         items: [
-            { label: "Jobs", icon: Briefcase, href: "/admin/jobs" },
+            { label: "Job Openings", icon: Briefcase, href: "/admin/jobs" },
             { label: "Candidates", icon: Users, href: "/admin/candidates" },
             { label: "Interviews", icon: CalendarClock, href: "/admin/interviews" },
             { label: "Placements", icon: Award, href: "/admin/placements" },

@@ -9,7 +9,7 @@ import { balanceDue, creditStatusOf, inrOf, isOpen } from "@/lib/mock/finance";
 import { OPEN_JOB_STATUSES } from "@/lib/requisition-options";
 
 export async function GET(request: Request) {
-    const auth = await requireRole("SUPER_ADMIN", "TA_MANAGER", "TA_RECRUITER");
+    const auth = await requireRole("SUPER_ADMIN");
     if ("error" in auth) return auth.error;
     const me = auth.user;
 

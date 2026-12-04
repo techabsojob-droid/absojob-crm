@@ -312,6 +312,11 @@
   --sidebar-collapsed: 72px;
   --sidebar-width: 248px;
   --topbar-height: 60px;
+  --clock-strip: 0px; /* attendance clock: inside the top bar, or a strip below it on narrower screens */
+}
+
+@media (width < 80rem) {
+  :root { --clock-strip: 44px; }
 }
 
 html {

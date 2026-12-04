@@ -10,11 +10,24 @@ import { Avatar, PriorityIcon, StatusPill, TypeIcon, fmtDate, type TaskMeta, typ
 import { CreateTaskModal, type LinkType } from "./CreateTaskModal";
 import { TaskDrawer } from "./TaskDrawer";
 
-function useMeta() {
+export function useTaskMeta() {
     return useQuery<TaskMeta>({ queryKey: ["task-meta"], queryFn: async () => (await fetch("/api/tasks/meta")).json(), staleTime: 60_000 });
 }
 
-function Row({ t, onOpen, showAssignee }: { t: TaskRow; onOpen: () => void; showAssignee?: boolean }) {
+/** Tasks assigned to me, or every task I may see. Shared by the dashboard cards. */
+export function useTasks(view: "mine" | "all") {
+    return useQuery<TaskRow[]>({
+        queryKey: ["tasks", "dashboard", view],
+        queryFn: async () => {
+            const r = await fetch(`/api/tasks?view=${view}`);
+            if (!r.ok) throw new Error("Couldn't load tasks");
+            return r.json();
+        },
+        refetchInterval: 30000,
+    });
+}
+
+export function TaskListRow({ t, onOpen, showAssignee, hideDate }: { t: TaskRow; onOpen: () => void; showAssignee?: boolean; hideDate?: boolean }) {
     return (
         <button onClick={onOpen} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-neutral-50 text-left transition-colors">
             <TypeIcon type={t.type} />
@@ -22,7 +35,7 @@ function Row({ t, onOpen, showAssignee }: { t: TaskRow; onOpen: () => void; show
             <span className="flex-1 min-w-0 text-xs font-semibold text-neutral-800 truncate">{t.title}</span>
             {t.commentCount > 0 && <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] text-neutral-400"><MessageSquare size={10} />{t.commentCount}</span>}
             <PriorityIcon priority={t.priority} />
-            {t.dueDate && <span className={`hidden sm:inline-flex items-center gap-0.5 text-[10px] font-bold ${t.isOverdue ? "text-red-600" : "text-neutral-500"}`}><Calendar size={10} />{fmtDate(t.dueDate)}</span>}
+            {t.dueDate && !hideDate && <span className={`hidden sm:inline-flex items-center gap-0.5 text-[10px] font-bold ${t.isOverdue ? "text-red-600" : "text-neutral-500"}`}><Calendar size={10} />{fmtDate(t.dueDate)}</span>}
             <StatusPill status={t.status} />
             {showAssignee && <Avatar person={t.assignee} size={20} />}
         </button>
@@ -31,14 +44,10 @@ function Row({ t, onOpen, showAssignee }: { t: TaskRow; onOpen: () => void; show
 
 /** Dashboard card: my open tasks, most urgent first. */
 export function MyWork({ limit = 6 }: { limit?: number }) {
-    const { data: meta } = useMeta();
+    const { data: meta } = useTaskMeta();
     const [openKey, setOpenKey] = useState<string | null>(null);
     const [creating, setCreating] = useState(false);
-    const { data: tasks = [], isLoading } = useQuery<TaskRow[]>({
-        queryKey: ["tasks", "my-work"],
-        queryFn: async () => { const r = await fetch("/api/tasks?view=mine"); return r.ok ? r.json() : []; },
-        refetchInterval: 30000,
-    });
+    const { data: tasks = [], isLoading } = useTasks("mine");
     const today = new Date().toISOString().slice(0, 10);
     const open = tasks.filter((t) => t.status !== "DONE");
     const sorted = [...open].sort((a, b) =>
@@ -70,7 +79,7 @@ export function MyWork({ limit = 6 }: { limit?: number }) {
                 {!isLoading && sorted.length === 0 && (
                     <p className="px-3 py-6 text-xs text-neutral-400 text-center">Nothing assigned to you right now.</p>
                 )}
-                {sorted.slice(0, limit).map((t) => <Row key={t.id} t={t} onOpen={() => setOpenKey(t.key)} />)}
+                {sorted.slice(0, limit).map((t) => <TaskListRow key={t.id} t={t} onOpen={() => setOpenKey(t.key)} />)}
                 {overdue > 0 && sorted.length > limit && (
                     <p className="px-3 pt-2 text-[11px] text-red-600 font-semibold inline-flex items-center gap-1"><AlertTriangle size={12} /> More overdue tasks on the task board</p>
                 )}
@@ -83,7 +92,7 @@ export function MyWork({ limit = 6 }: { limit?: number }) {
 
 /** Record page panel: tasks linked to a candidate / job / client / employee. */
 export function RelatedTasks({ relatedType, relatedId, recordName }: { relatedType: LinkType; relatedId: string; recordName?: string }) {
-    const { data: meta } = useMeta();
+    const { data: meta } = useTaskMeta();
     const [openKey, setOpenKey] = useState<string | null>(null);
     const [creating, setCreating] = useState(false);
     const { data: tasks = [], isLoading } = useQuery<TaskRow[]>({
@@ -104,7 +113,7 @@ export function RelatedTasks({ relatedType, relatedId, recordName }: { relatedTy
             <div className="px-2 pb-3">
                 {isLoading && <p className="px-3 py-4 text-xs text-neutral-400">Loading…</p>}
                 {!isLoading && tasks.length === 0 && <p className="px-3 py-4 text-xs text-neutral-400">No tasks linked yet.</p>}
-                {tasks.map((t) => <Row key={t.id} t={t} showAssignee onOpen={() => setOpenKey(t.key)} />)}
+                {tasks.map((t) => <TaskListRow key={t.id} t={t} showAssignee onOpen={() => setOpenKey(t.key)} />)}
             </div>
             {creating && meta && (
                 <CreateTaskModal
