@@ -24,7 +24,7 @@ export async function GET(
     request: Request,
     { params }: { params: Promise<{ clientId: string }> }
 ) {
-    const auth = await requireRole("SUPER_ADMIN", "TA_MANAGER", "TA_RECRUITER");
+    const auth = await requireRole("SUPER_ADMIN", "TA_MANAGER");
     if ("error" in auth) return auth.error;
     const me = auth.user;
     const { clientId } = await params;

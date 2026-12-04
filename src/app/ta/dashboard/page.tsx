@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Badge, SectionCard, EmptyState, ModalShell } from "@/components/shared/ui";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { MyWork } from "@/components/tasks/TaskWidgets";
+import { TaskCalendar } from "@/components/tasks/TaskCalendar";
 import FollowUpsPanel from "@/components/ta/FollowUpsPanel";
 import AddCandidateDialog from "@/components/ta/AddCandidateDialog";
 import { useAuth } from "@/lib/auth";
@@ -263,6 +264,8 @@ export default function TaCommandCenterDashboard() {
                 </div>
             </div>
 
+            <TaskCalendar />
+
             {/* 2. Today's Operational Snapshot Pulse Bar (The signature black bar from SuperAdmin) */}
             <div className="bg-navy text-white rounded-md px-5 py-3 shadow-sm flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-2.5">
@@ -317,16 +320,18 @@ export default function TaCommandCenterDashboard() {
                     </select>
                 </div>
 
-                <select
-                    value={recruiterId}
-                    onChange={(e) => setRecruiterId(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-xl border border-neutral-200 bg-neutral-50 font-semibold text-neutral-700 outline-none focus:border-primary cursor-pointer text-xs"
-                >
-                    <option value="ALL">All Recruiters</option>
-                    {teamMembers.map((rec: any) => (
-                        <option key={rec.id} value={rec.id}>{rec.name}</option>
-                    ))}
-                </select>
+                {isLead && (
+                    <select
+                        value={recruiterId}
+                        onChange={(e) => setRecruiterId(e.target.value)}
+                        className="px-2.5 py-1.5 rounded-xl border border-neutral-200 bg-neutral-50 font-semibold text-neutral-700 outline-none focus:border-primary cursor-pointer text-xs"
+                    >
+                        <option value="ALL">All Recruiters</option>
+                        {teamMembers.map((rec: any) => (
+                            <option key={rec.id} value={rec.id}>{rec.name}</option>
+                        ))}
+                    </select>
+                )}
 
                 <select
                     value={clientId}
@@ -675,7 +680,7 @@ export default function TaCommandCenterDashboard() {
             {tab === "team" && isLead && (
             <SectionCard
                 title="Recruiter Performance & Capacity Matrix"
-                subtitle="Factual throughput across All Openings, Pipeline, Interviews, Tasks and Overdue items"
+                subtitle="Factual throughput across Job Openings, Pipeline, Interviews, Tasks and Overdue items"
                 action={
                     <Link href="/ta/tasks" className="text-xs font-bold text-primary hover:underline flex items-center gap-1">
                         Task Delegation <ArrowRight size={12} />
@@ -734,7 +739,7 @@ export default function TaCommandCenterDashboard() {
                 subtitle="Monitors open requisitions, candidate pipeline coverage, and SLA target dates"
                 action={
                     <Link href="/ta/requisitions" className="text-xs font-bold text-primary hover:underline flex items-center gap-1">
-                        All Openings <ArrowRight size={12} />
+                        Job Openings <ArrowRight size={12} />
                     </Link>
                 }
             >

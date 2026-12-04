@@ -6,6 +6,7 @@ import {
 } from "@/lib/mock/data";
 import { fileUrl, MAX_FILE_BYTES } from "@/lib/mock/finance";
 import { agentStats } from "@/lib/mock/recruiter";
+import { canAccessJobId } from "@/lib/mock/pipeline";
 
 const RESUME_MIME = ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
 // A partner "owns" a candidate for this many days after referring them
@@ -91,6 +92,9 @@ export async function POST(request: Request) {
 
     if (body.jobId && !jobs.some((j) => j.id === body.jobId && j.orgId === me.orgId && !["CLOSED", "CANCELLED", "FULFILLED"].includes(j.status))) {
         return NextResponse.json({ error: "Selected job is not open" }, { status: 400 });
+    }
+    if (body.jobId && (me.role === "TA_RECRUITER" || me.role === "TA_MANAGER") && !canAccessJobId(me, body.jobId)) {
+        return NextResponse.json({ error: "This job opening is not assigned to you" }, { status: 403 });
     }
 
     let candidate = candidates.find(

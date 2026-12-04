@@ -33,13 +33,13 @@ export default function PortalJobsPage() {
     if (isLoading) return <SkeletonPulse className="h-96 w-full" />;
     return (
         <div className="space-y-6">
-            <PageHeader title="Open Jobs" subtitle="Live mandates you can refer candidates for — incentive shown is the estimate at the mid salary" />
+            <PageHeader title="Job Openings" subtitle="Live mandates you can refer candidates for — incentive shown is the estimate at the mid salary" />
             <div className="flex flex-wrap gap-2">
                 <div className="relative flex-1 min-w-[220px]"><Search size={14} className="absolute left-3 top-2.5 text-neutral-400" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search title, client, skill" className={`${inputCls} pl-8`} /></div>
                 <select value={loc} onChange={(e) => setLoc(e.target.value)} className={`${inputCls} w-44`} aria-label="Location"><option value="">All locations</option>{locations.map((l) => <option key={l}>{l}</option>)}</select>
                 <input type="number" min="0" value={exp} onChange={(e) => setExp(e.target.value)} placeholder="Candidate exp (yrs)" className={`${inputCls} w-44`} />
             </div>
-            {list.length === 0 ? <SectionCard><EmptyState icon={Briefcase} message="No open jobs match your filters." /></SectionCard> : (
+            {list.length === 0 ? <SectionCard><EmptyState icon={Briefcase} message="No job openings match your filters." /></SectionCard> : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {list.map((j) => (
                         <div key={j.id} className="bg-white rounded-2xl border border-neutral-200/80 p-5 flex flex-col gap-3">

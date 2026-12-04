@@ -537,6 +537,7 @@ export default function AdminCandidatesPage() {
                                 <option value="ALL">All Sources</option>
                                 <option value="LINKEDIN">LinkedIn</option>
                                 <option value="JOB_PORTAL">Naukri / Indeed</option>
+                                <option value="APPLY_LINK">Job apply link</option>
                                 <option value="AGENT_REFERRAL">Agent Referral</option>
                                 <option value="DATABASE">Database Import</option>
                                 <option value="WALK_IN">Walk In</option>

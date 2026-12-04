@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/mock/server";
+import { pausedMs } from "@/lib/attendance-time";
 import { attendance, employees, users, hoursWorkedOf, addAudit, todayStr } from "@/lib/mock/data";
 
 // GET: list attendance with date, department, employee, status filters
@@ -48,6 +49,7 @@ export async function GET(request: Request) {
             department: dept,
             employeeCode: code,
             hoursWorked: hours,
+            pausedMinutes: a.checkOut ? Math.round(pausedMs(a) / 60_000) : 0,
             isLate,
             overtimeHours,
         };

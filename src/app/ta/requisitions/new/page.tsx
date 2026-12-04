@@ -18,8 +18,8 @@ function NewRequisition() {
             <div className="max-w-lg mx-auto mt-16 bg-white rounded-2xl border border-neutral-200/80 p-8 text-center space-y-3">
                 <ShieldAlert size={28} className="mx-auto text-amber-500" />
                 <h1 className="text-lg font-bold text-neutral-900">Requisitions are raised by your TA Manager</h1>
-                <p className="text-sm text-neutral-500">Ask your TA Manager to create the requisition. Ones assigned to you appear in All Openings.</p>
-                <Link href="/ta/requisitions" className="inline-flex h-9 px-4 items-center rounded-xl bg-primary text-white text-sm font-semibold">Go to All Openings</Link>
+                <p className="text-sm text-neutral-500">Ask your TA Manager to create the requisition. Ones assigned to you appear in Job Openings.</p>
+                <Link href="/ta/requisitions" className="inline-flex h-9 px-4 items-center rounded-xl bg-primary text-white text-sm font-semibold">Go to Job Openings</Link>
             </div>
         );
     }

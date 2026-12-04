@@ -3,7 +3,7 @@ import { nextTaskKey } from "@/lib/tasks";
 import { requireRole } from "@/lib/mock/server";
 import { candidates, clients, externalCalls, jobs, tasks, users, addAudit, nextIds } from "@/lib/mock/data";
 import { bad, body } from "@/lib/mock/fin/http";
-import { isRecruitmentManager, teamPickList, teamScopeIds } from "@/lib/mock/pipeline";
+import { canAccessJob, isRecruitmentManager, teamPickList, teamScopeIds } from "@/lib/mock/pipeline";
 import { csvDownload } from "@/lib/csv";
 import { CALL_INTERESTS, CALL_PURPOSES, EXTERNAL_SOURCES as SOURCES, isEmail, istDay, lastTen, list, num, parseCall, pick, statusFilter, text } from "@/lib/calls";
 import type { ExternalCallLog } from "@/lib/types";
@@ -150,7 +150,7 @@ export async function POST(request: Request) {
     const totalExperienceYears = num(b.totalExperienceYears);
     if (totalExperienceYears !== null && totalExperienceYears > 60) return bad("Total experience looks wrong");
     const job = b.jobId ? jobs.find((j) => j.id === b.jobId && j.orgId === me.orgId) : undefined;
-    if (b.jobId && !job) return bad("Job not found");
+    if (b.jobId && !canAccessJob(me, job)) return bad("This job opening is not assigned to you");
 
     // Database candidates are logged from their profile so the history stays in one place
     const match = databaseMatch(me.orgId, phone, email);

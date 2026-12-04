@@ -4,17 +4,20 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { LogIn, LogOut, CalendarCheck, Clock, AlarmClock, Home, ChevronLeft, ChevronRight, CalendarOff } from "lucide-react";
+import { LogIn, LogOut, Pause, Play, Utensils, CalendarCheck, Clock, AlarmClock, Home, ChevronLeft, ChevronRight, CalendarOff } from "lucide-react";
 import { PageHeader, StatCard, SectionCard, Badge, ModalShell } from "@/components/shared/ui";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { inputCls, useAct } from "@/components/finance/kit";
 import { api } from "@/lib/api";
+import { CheckOutDialog } from "@/components/shared/AttendanceClock";
+import { LUNCH_LIMIT_MINUTES, fmtDuration, lunchLeftMs, openBreak, pausedMs } from "@/lib/attendance-time";
+import type { AttendanceBreak } from "@/lib/types";
 
 interface Day { date: string; status: string; checkIn: string | null; checkOut: string | null; hours: number; mode: string | null; lateByMinutes: number; holiday: string | null; leaveType: string | null; halfDayLeave: string | null; workedOnOffDay: boolean }
 interface Data {
     month: string;
     shift: { name: string; startTime: string; endTime: string; graceMinutes: number; workingHours: number };
-    today: { date: string; holiday: string | null; weekOff: boolean; onLeave: { type: string; halfDay: string | null } | null; wfhAllowed: boolean; workMode: string; record: { checkIn: string | null; checkOut: string | null; status: string; hoursWorked: number; lateByMinutes?: number; mode?: string } | null };
+    today: { date: string; holiday: string | null; weekOff: boolean; onLeave: { type: string; halfDay: string | null } | null; wfhAllowed: boolean; workMode: string; record: { checkIn: string | null; checkOut: string | null; status: string; hoursWorked: number; lateByMinutes?: number; mode?: string; breaks?: AttendanceBreak[] } | null };
     days: Day[];
     summary: { workingDays: number; present: number; late: number; halfDay: number; wfh: number; onLeave: number; absent: number; holidays: number; hours: number; lateMinutes: number; attendanceRate: number; avgHours: number };
     corrections: { id: string; date: string; requestedCheckIn: string; requestedCheckOut: string; status: string }[];
@@ -25,6 +28,7 @@ const CELL: Record<string, string> = {
     WFH: "bg-violet-50 border-violet-200 text-violet-800", ON_LEAVE: "bg-sky-50 border-sky-200 text-sky-800", ABSENT: "bg-rose-50 border-rose-200 text-rose-700",
     HOLIDAY: "bg-fuchsia-50 border-fuchsia-200 text-fuchsia-800", WEEK_OFF: "bg-neutral-50 border-neutral-100 text-neutral-400", UPCOMING: "bg-white border-neutral-100 text-neutral-300", NOT_MARKED: "bg-white border-primary/40 text-primary",
 };
+const BREAK_LABEL: Record<string, string> = { LUNCH: "Lunch", PAUSE: "Pause", AWAY: "Computer asleep or locked" };
 const LABEL: Record<string, string> = { PRESENT: "Present", LATE: "Late", HALF_DAY: "Half day", WFH: "WFH", ON_LEAVE: "Leave", ABSENT: "Absent", HOLIDAY: "Holiday", WEEK_OFF: "Off", UPCOMING: "", NOT_MARKED: "Today" };
 const t = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—");
 const shiftMonth = (m: string, n: number) => { const d = new Date(`${m}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 7); };
@@ -32,8 +36,9 @@ const shiftMonth = (m: string, n: number) => { const d = new Date(`${m}-01T00:00
 export default function PortalAttendancePage() {
     const [month, setMonth] = useState<string | null>(null);
     const { data, isLoading } = useQuery<Data>({ queryKey: ["my-attendance", month], queryFn: () => api(`/api/portal/attendance${month ? `?month=${month}` : ""}`), refetchInterval: 60000 });
-    const punch = useAct<{ status: string }>("/api/portal/attendance", "POST", ["my-attendance", "portal-dashboard"], (r) => `Recorded — ${r.status.replace("_", " ").toLowerCase()}`);
+    const punch = useAct<{ status: string }>("/api/portal/attendance", "POST", ["my-attendance", "portal-dashboard"], (r) => `Recorded: ${r.status.replace("_", " ").toLowerCase()}`);
     const regularize = useAct("/api/hr/employee-requests", "POST", ["my-attendance", "my-requests"], "Correction sent for approval");
+    const [confirming, setConfirming] = useState(false);
     const [fix, setFix] = useState<Day | null>(null);
     const [fixForm, setFixForm] = useState({ requestedCheckIn: "09:30", requestedCheckOut: "18:30", description: "" });
     // Inside the TA workspace leave lives on a tab of this page; elsewhere it's the portal leave page
@@ -43,6 +48,8 @@ export default function PortalAttendancePage() {
     if (isLoading || !data) return <SkeletonPulse className="h-96 w-full" />;
     const { today, shift, summary: s } = data;
     const rec = today.record;
+    const running = openBreak(rec);
+    const paused = rec ? pausedMs(rec) : 0;
     const m = month ?? data.month;
     const firstDow = new Date(`${m}-01T00:00:00Z`).getUTCDay();
     const pendingFor = new Set(data.corrections.filter((c) => c.status === "PENDING").map((c) => c.date));
@@ -58,17 +65,39 @@ export default function PortalAttendancePage() {
                     <div>
                         <p className="text-xs font-bold text-white/60 uppercase tracking-wider">{new Date(`${today.date}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</p>
                         {rec?.checkIn ? (
-                            <p className="text-2xl font-extrabold mt-1.5">{t(rec.checkIn)}{rec.checkOut ? ` → ${t(rec.checkOut)}` : <span className="text-base font-bold text-emerald-300 ml-2">● working</span>}
+                            <p className="text-2xl font-extrabold mt-1.5">{t(rec.checkIn)}{rec.checkOut ? ` → ${t(rec.checkOut)}` : <span className={`text-base font-bold ml-2 ${running ? "text-amber-300" : "text-emerald-300"}`}>● {running ? (running.type === "LUNCH" ? "on lunch" : "paused") : "working"}</span>}
                                 {rec.hoursWorked > 0 && <span className="text-sm font-bold text-white/70 ml-3">{rec.hoursWorked}h</span>}
                                 {(rec.lateByMinutes ?? 0) > 0 && <span className="text-sm font-bold text-amber-300 ml-3">{rec.lateByMinutes} min late</span>}
                             </p>
                         ) : <p className="text-2xl font-extrabold mt-1.5">{today.onLeave && !today.onLeave.halfDay ? `On ${today.onLeave.type.toLowerCase()} leave` : today.holiday ? `Holiday — ${today.holiday}` : today.weekOff ? "Week off" : "Not checked in yet"}</p>}
+                        {!!rec?.breaks?.length && (
+                            <p className="text-xs text-white/70 mt-1.5">
+                                Not counted ({fmtDuration(paused)}): {rec.breaks.map((b) => `${BREAK_LABEL[b.type] ?? "Break"} ${t(b.start)} – ${b.end ? t(b.end) : "now"}`).join(" · ")}
+                            </p>
+                        )}
                         {(today.holiday || today.weekOff) && !rec?.checkIn && <p className="text-xs text-white/70 mt-1">Working today earns a comp-off.</p>}
                     </div>
                     <div className="flex gap-2 flex-wrap">
-                        <button onClick={() => punch.mutate({ action: "check_in", mode: "OFFICE" })} disabled={!!rec?.checkIn || punch.isPending || (!!today.onLeave && !today.onLeave.halfDay)} className="px-5 py-3 bg-white text-primary rounded-xl text-sm font-extrabold disabled:opacity-40 flex items-center gap-2"><LogIn size={16} /> Check in</button>
-                        {today.wfhAllowed && <button onClick={() => punch.mutate({ action: "check_in", mode: "WFH" })} disabled={!!rec?.checkIn || punch.isPending} className="px-5 py-3 bg-white/90 text-violet-700 rounded-xl text-sm font-extrabold disabled:opacity-40 flex items-center gap-2"><Home size={16} /> Check in (WFH)</button>}
-                        <button onClick={() => punch.mutate({ action: "check_out" })} disabled={!rec?.checkIn || !!rec?.checkOut || punch.isPending} className="px-5 py-3 bg-white/15 border border-white/30 text-white rounded-xl text-sm font-extrabold disabled:opacity-30 flex items-center gap-2"><LogOut size={16} /> Check out</button>
+                        {!rec?.checkIn ? (
+                            <>
+                                <button onClick={() => punch.mutate({ action: "check_in", mode: "OFFICE" })} disabled={punch.isPending || (!!today.onLeave && !today.onLeave.halfDay)} className="px-5 py-3 rounded-xl text-sm font-extrabold disabled:opacity-40 flex items-center gap-2 bg-white text-primary"><LogIn size={16} /> Check in</button>
+                                {today.wfhAllowed && <button onClick={() => punch.mutate({ action: "check_in", mode: "WFH" })} disabled={punch.isPending} className="px-5 py-3 rounded-xl text-sm font-extrabold disabled:opacity-40 flex items-center gap-2 bg-white/90 text-violet-700"><Home size={16} /> Check in (WFH)</button>}
+                            </>
+                        ) : rec.checkOut ? (
+                            <p className="text-sm text-white/80 max-w-xs">Done for today. You can check in and out once a day; if this was a mistake, click today in the calendar to request a correction.</p>
+                        ) : (
+                            <>
+                                {running
+                                    ? <button onClick={() => punch.mutate({ action: "resume" })} disabled={punch.isPending} className="px-5 py-3 rounded-xl text-sm font-extrabold disabled:opacity-40 flex items-center gap-2 bg-white text-primary"><Play size={16} /> Resume work</button>
+                                    : (
+                                        <>
+                                            <button onClick={() => punch.mutate({ action: "lunch_start" })} disabled={punch.isPending || lunchLeftMs(rec) < 60_000} title={`Lunch is limited to ${LUNCH_LIMIT_MINUTES} minutes a day`} className="px-5 py-3 rounded-xl text-sm font-extrabold disabled:opacity-40 flex items-center gap-2 bg-white text-primary"><Utensils size={16} /> Lunch</button>
+                                            <button onClick={() => punch.mutate({ action: "pause_start" })} disabled={punch.isPending} title="Stop the clock while you step away" className="px-5 py-3 rounded-xl text-sm font-extrabold disabled:opacity-40 flex items-center gap-2 bg-white text-primary"><Pause size={16} /> Pause</button>
+                                        </>
+                                    )}
+                                <button onClick={() => setConfirming(true)} disabled={punch.isPending} className="px-5 py-3 rounded-xl text-sm font-extrabold disabled:opacity-40 flex items-center gap-2 bg-white/15 border border-white/30 text-white"><LogOut size={16} /> Check out</button>
+                            </>
+                        )}
                     </div>
                 </div>
                 {!today.wfhAllowed && <p className="text-[11px] text-white/60 mt-3">Working from home today? <Link href="/portal/requests?new=WFH" className="underline font-bold">Request WFH</Link> — the WFH check-in appears once approved.</p>}
@@ -88,7 +117,8 @@ export default function PortalAttendancePage() {
                 <div className="grid grid-cols-7 gap-1.5">
                     {Array.from({ length: firstDow }).map((_, i) => <div key={`b${i}`} />)}
                     {data.days.map((d) => {
-                        const canFix = ["ABSENT", "LATE", "HALF_DAY", "NOT_MARKED"].includes(d.status) && d.date <= today.date && !pendingFor.has(d.date);
+                        // Today can also be corrected after checking out too early by mistake
+                        const canFix = (["ABSENT", "LATE", "HALF_DAY", "NOT_MARKED"].includes(d.status) || (d.date === today.date && !!d.checkOut)) && d.date <= today.date && !pendingFor.has(d.date);
                         return (
                             <button key={d.date} disabled={!canFix} onClick={() => { setFix(d); setFixForm({ requestedCheckIn: shift.startTime, requestedCheckOut: shift.endTime, description: "" }); }}
                                 title={[d.holiday, d.leaveType ? `${d.leaveType.toLowerCase()} leave${d.halfDayLeave ? " (half)" : ""}` : null, d.checkIn ? `${t(d.checkIn)} – ${t(d.checkOut)}` : null, canFix ? "Click to regularise" : null].filter(Boolean).join(" · ")}
@@ -109,6 +139,8 @@ export default function PortalAttendancePage() {
                     <ul className="divide-y divide-neutral-100 text-sm">{data.corrections.map((c) => <li key={c.id} className="py-2 flex justify-between"><span>{c.date} · {c.requestedCheckIn}–{c.requestedCheckOut}</span><Badge value={c.status} /></li>)}</ul>
                 </SectionCard>
             )}
+
+            {confirming && rec && <CheckOutDialog record={rec} pending={punch.isPending} onClose={() => setConfirming(false)} onConfirm={() => punch.mutate({ action: "check_out" }, { onSuccess: () => setConfirming(false) })} />}
 
             <ModalShell open={!!fix} onClose={() => setFix(null)} title={fix ? `${fix.date} — correct attendance or apply leave` : ""}>
                 {fix && (

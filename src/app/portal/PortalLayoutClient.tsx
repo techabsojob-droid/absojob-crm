@@ -48,7 +48,7 @@ const STAFF_GROUPS = (isManager: boolean, onboarding: boolean): NavGroup[] => [
             { label: "Training", icon: GraduationCap, href: "/portal/training" },
             { label: "Interview Panel", icon: CalendarClock, href: "/portal/interviews" },
             { label: "Refer & Earn", icon: UserPlus, href: "/portal/referrals" },
-            { label: "Open Jobs", icon: Briefcase, href: "/portal/jobs" },
+            { label: "Job Openings", icon: Briefcase, href: "/portal/jobs" },
         ],
     },
     {
@@ -65,7 +65,7 @@ const STAFF_GROUPS = (isManager: boolean, onboarding: boolean): NavGroup[] => [
 // External recruitment partners: jobs, referrals, earnings and their own KYC — no HR self-service
 const AGENT_ITEMS: NavItem[] = [
     { label: "Dashboard", icon: LayoutDashboard, href: "/portal/dashboard" },
-    { label: "Open Jobs", icon: Briefcase, href: "/portal/jobs" },
+    { label: "Job Openings", icon: Briefcase, href: "/portal/jobs" },
     { label: "My Referrals", icon: UserPlus, href: "/portal/referrals" },
     { label: "My Earnings", icon: Wallet, href: "/portal/incentives" },
     { label: "My Tasks", icon: CheckSquare, href: "/portal/tasks" },

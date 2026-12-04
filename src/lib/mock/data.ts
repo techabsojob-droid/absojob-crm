@@ -1,6 +1,7 @@
 // ─── AbsoJob CRM — In-memory mock database (multi-tenant) ─────
 // Swappable with Prisma later: API routes only touch this module.
 
+import { workedMs } from "@/lib/attendance-time";
 import type {
   Holiday, PolicyAcknowledgement, BenefitEnrollment, TaxDeclaration,
   Organization, User, Client, JobRequisition, Candidate, CandidateSource, Application,
@@ -1069,11 +1070,10 @@ function seedAttendance(): AttendanceRecord[] {
 
 export const attendance: AttendanceRecord[] = persist("attendance", () => (seedAttendance()));
 
-/** Hours between check-in & check-out, rounded to 1 decimal. */
+/** Hours between check-in & check-out without lunch / away time, rounded to 1 decimal. */
 export function hoursWorkedOf(a: AttendanceRecord): number {
   if (!a.checkIn || !a.checkOut) return 0;
-  const h = (new Date(a.checkOut).getTime() - new Date(a.checkIn).getTime()) / 3600000;
-  return h > 0 ? Math.round(h * 10) / 10 : 0;
+  return Math.round(workedMs(a) / 360000) / 10;
 }
 
 // ─── Leave requests ───────────────────────────────────────────

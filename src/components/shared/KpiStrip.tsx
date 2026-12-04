@@ -27,7 +27,7 @@ export function OverviewTabs<T extends string>({ tabs, value, onChange }: {
     tabs: { id: T; label: string; count?: number; alert?: boolean }[]; value: T; onChange: (v: T) => void;
 }) {
     return (
-        <div className="sticky z-20 bg-background pt-1" style={{ top: "var(--topbar-height)" }}>
+        <div className="sticky z-20 bg-background pt-1" style={{ top: "calc(var(--topbar-height) + var(--clock-strip))" }}>
             <div role="tablist" className="flex items-center gap-1 overflow-x-auto no-scrollbar border-b border-neutral-200">
                 {tabs.map((t) => (
                     <button key={t.id} type="button" role="tab" onClick={() => onChange(t.id)} aria-selected={value === t.id}

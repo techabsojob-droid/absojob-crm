@@ -8,6 +8,7 @@ import { SkeletonPulse } from "@/components/shared/UIStates";
 import { useAuth } from "@/lib/auth";
 import EmployeeHome from "@/components/portal/EmployeeHome";
 import { MyWork } from "@/components/tasks/TaskWidgets";
+import { TaskCalendar } from "@/components/tasks/TaskCalendar";
 
 export default function PortalDashboard() {
     const { user } = useAuth();
@@ -40,6 +41,8 @@ export default function PortalDashboard() {
                 title={`Hi ${user?.name.split(" ")[0]}`}
                 subtitle={isTa ? "Your recruitment desk at a glance" : data.partner ? "Your referrals, earnings and standing among partners" : "Your referrals, earnings & attendance"}
             />
+
+            <TaskCalendar />
 
             {/* Referral / earnings KPIs */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -79,7 +82,7 @@ export default function PortalDashboard() {
                         </SectionCard>
                         <SectionCard title="Quick actions">
                             <div className="space-y-2">
-                                <Link href="/portal/jobs" className="block w-full text-center py-2.5 rounded-md bg-primary text-white text-xs font-medium">Browse open jobs & refer</Link>
+                                <Link href="/portal/jobs" className="block w-full text-center py-2.5 rounded-md bg-primary text-white text-xs font-medium">Browse job openings & refer</Link>
                                 <Link href="/portal/referrals" className="block w-full text-center py-2.5 rounded-xl border border-neutral-200 text-xs font-bold">Track my referrals</Link>
                                 <Link href="/portal/incentives" className="block w-full text-center py-2.5 rounded-xl border border-neutral-200 text-xs font-bold">Earnings & statement</Link>
                             </div>

@@ -7,6 +7,7 @@ import { ChevronDown, ChevronRight, LayoutGrid, Menu, Plus, Search } from "lucid
 import { useAuth } from "@/lib/auth";
 import { canCreateRequisition, workspaceOfPath, workspacesFor, WORKSPACE_LABEL, WORKSPACE_PREFIX, type Workspace } from "@/lib/access";
 import { COMMANDS } from "@/lib/commands";
+import AttendanceClock from "@/components/shared/AttendanceClock";
 import ChangePasswordModal from "@/components/shared/ChangePasswordModal";
 import { CommandPalette } from "@/components/shared/CommandPalette";
 import { NotificationBell } from "@/components/shared/NotificationBell";
@@ -114,17 +115,19 @@ export default function TopBar({ action, groups, onMenu }: TopBarProps) {
 
     const item = "block w-full text-left px-3 py-2 text-[13px] text-neutral-700 hover:bg-neutral-50";
     return (
-        <header className="sticky top-0 z-40 bg-white border-b border-neutral-200 px-4 md:px-6 flex items-center gap-3" style={{ height: "var(--topbar-height)" }}>
+        <header className={`sticky top-0 z-40 bg-white border-b border-neutral-200 px-4 md:px-6 flex items-center gap-3 ${user && user.role !== "AGENT" ? "mb-[var(--clock-strip)]" : ""}`} style={{ height: "var(--topbar-height)" }}>
             {onMenu && <button onClick={onMenu} className="lg:hidden -ml-1 p-2 rounded-md text-neutral-600 hover:bg-neutral-100" aria-label="Open menu"><Menu size={19} /></button>}
             <div className="flex-1 min-w-0 flex items-center gap-4">
                 <Breadcrumbs groups={groups} />
             </div>
 
+            <AttendanceClock />
+
             <button onClick={() => setPaletteOpen(true)} aria-label="Search"
-                className="h-8 w-9 md:w-64 md:px-2.5 rounded-md border border-neutral-200 bg-neutral-50 text-neutral-400 hover:border-neutral-300 hover:text-neutral-600 flex items-center justify-center md:justify-start gap-2 text-[13px]">
+                className="h-8 w-9 md:w-64 md:px-2.5 xl:max-2xl:w-9 xl:max-2xl:px-0 xl:max-2xl:justify-center shrink-0 rounded-md border border-neutral-200 bg-neutral-50 text-neutral-400 hover:border-neutral-300 hover:text-neutral-600 flex items-center justify-center md:justify-start gap-2 text-[13px]">
                 <Search size={15} className="shrink-0" />
-                <span className="hidden md:block flex-1 text-left">Search records…</span>
-                <kbd className="hidden md:block text-[10px] font-medium text-neutral-400 border border-neutral-200 bg-white rounded px-1">⌘K</kbd>
+                <span className="hidden md:block xl:max-2xl:hidden flex-1 text-left">Search records…</span>
+                <kbd className="hidden md:block xl:max-2xl:hidden text-[10px] font-medium text-neutral-400 border border-neutral-200 bg-white rounded px-1">⌘K</kbd>
             </button>
             <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} role={user?.role} />
 

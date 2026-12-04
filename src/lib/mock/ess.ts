@@ -3,6 +3,7 @@
 // the work calendar (IST, week-offs, holidays, shifts), leave balances and
 // validation, attendance punches, WFH / correction decisions and income tax.
 
+import { LUNCH_LIMIT_MINUTES, lunchEndsAt, lunchLeftMs, openBreak, pausedMs, workedMs } from "@/lib/attendance-time";
 import type { AttendanceRecord, Employee, LeaveRequest, LeaveType, ShiftSchedule, TaxDeclaration, TaxRegime, User } from "@/lib/types";
 import {
     addAudit, addNotification, attendance, attendanceCorrections, employees, holidays, leaveBalances, leavePolicies,
@@ -83,7 +84,7 @@ export interface LeaveBalance {
 
 function hoursOf(a: AttendanceRecord) {
     if (!a.checkIn || !a.checkOut) return 0;
-    return Math.max(0, (+new Date(a.checkOut) - +new Date(a.checkIn)) / 3600000);
+    return workedMs(a) / 3600000;
 }
 
 /** Comp-off days earned by working a full shift half or more on week-offs / holidays in the validity window. */
@@ -214,10 +215,70 @@ export function punch(user: User, action: "check_in" | "check_out", mode: "OFFIC
     }
     if (!rec?.checkIn) return { error: "Check in first", status: 409 };
     if (rec.checkOut) return { error: "Already checked out today", status: 409 };
+    closeFinishedLunch(rec);
+    const running = openBreak(rec);
+    if (running) running.end = now.iso;
     rec.checkOut = now.iso;
     const hours = hoursOf(rec);
     if (hours < shift.workingHours / 2 && !rec.workedOnOffDay) rec.status = "HALF_DAY";
     return { record: { ...rec, hoursWorked: Math.round(hours * 10) / 10 } };
+}
+
+/** Ends a lunch that has reached the daily limit, at the moment it did. */
+export function closeFinishedLunch(rec: AttendanceRecord) {
+    const lunch = rec.breaks?.find((b) => b.type === "LUNCH" && !b.end);
+    if (lunch && lunchEndsAt(rec, lunch) <= Date.now()) lunch.end = new Date(lunchEndsAt(rec, lunch)).toISOString();
+}
+
+/** Stop the clock for lunch or a pause, or resume it. Only one can run at a time. */
+export function takeBreak(user: User, action: "lunch_start" | "pause_start" | "resume"): { error: string; status: number } | { record: AttendanceRecord } {
+    const now = istNow();
+    const rec = attendance.find((a) => a.orgId === user.orgId && a.userId === user.id && a.date === now.date);
+    if (!rec?.checkIn) return { error: "Check in first", status: 409 };
+    if (rec.checkOut) return { error: "Already checked out today", status: 409 };
+    closeFinishedLunch(rec);
+    const running = openBreak(rec);
+    if (action === "resume") {
+        // Nothing to do when the lunch limit already ended it
+        if (running) running.end = now.iso;
+        return { record: rec };
+    }
+    if (running) return { error: running.type === "LUNCH" ? "You are already on lunch" : "Your clock is already paused", status: 409 };
+    if (action === "lunch_start" && lunchLeftMs(rec) < 60_000) return { error: `Today's ${LUNCH_LIMIT_MINUTES} minutes of lunch are used up`, status: 409 };
+    rec.breaks = [...(rec.breaks ?? []), { type: action === "lunch_start" ? "LUNCH" : "PAUSE", start: now.iso, end: null }];
+    return { record: rec };
+}
+
+/**
+ * Record time the person's computer was asleep or locked; their browser reports it once it is
+ * back. Several tabs may report the same gap, so overlapping periods are merged.
+ * Returns the minutes this took off the clock (0 when already covered, e.g. by lunch).
+ */
+export function recordAway(user: User, from: unknown, to: unknown): { error: string; status: number } | { minutes: number } {
+    const start = Date.parse(String(from));
+    const end = Math.min(Date.parse(String(to)), Date.now());
+    if (!(end > start)) return { error: "Invalid period", status: 400 };
+    const date = istNow(new Date(start)).date;
+    const rec = attendance.find((a) => a.orgId === user.orgId && a.userId === user.id && a.date === date);
+    if (!rec?.checkIn) return { error: "Not checked in then", status: 409 };
+
+    const before = pausedMs(rec);
+    const merged = { start, end };
+    const rest = (rec.breaks ?? []).filter((b) => {
+        if (b.type !== "AWAY" || !b.end) return true;
+        const s = Date.parse(b.start), e = Date.parse(b.end);
+        if (s > merged.end || e < merged.start) return true;
+        merged.start = Math.min(merged.start, s);
+        merged.end = Math.max(merged.end, e);
+        return false;
+    });
+    const next = [...rest, { type: "AWAY" as const, start: new Date(merged.start).toISOString(), end: new Date(merged.end).toISOString() }];
+    const added = pausedMs({ ...rec, breaks: next }) - before;
+    if (added <= 0) return { minutes: 0 };
+    rec.breaks = next;
+    // Reported after checking out (e.g. from another device): the day may now be a half day
+    if (rec.checkOut && !rec.workedOnOffDay && hoursOf(rec) < shiftFor(employeeForUser(user.id), user.orgId).workingHours / 2) rec.status = "HALF_DAY";
+    return { minutes: Math.round(added / 60_000) };
 }
 
 export type DayStatus = AttendanceRecord["status"] | "HOLIDAY" | "WEEK_OFF" | "UPCOMING" | "NOT_MARKED";
@@ -308,6 +369,8 @@ export function decideCorrection(me: User, id: string, approve: boolean, note?: 
         const beforeStatus = rec.checkIn ? rec.status : "NO PUNCH";
         rec.checkIn = at(c.requestedCheckIn);
         rec.checkOut = at(c.requestedCheckOut);
+        // The approver confirmed these working hours, so automatic pauses no longer apply; lunch and pauses do
+        rec.breaks = rec.breaks?.filter((b) => b.type !== "AWAY");
         const shift = shiftFor(emp, me.orgId);
         rec.status = hoursOf(rec) < shift.workingHours / 2 ? "HALF_DAY" : "PRESENT";
         rec.lateByMinutes = 0;

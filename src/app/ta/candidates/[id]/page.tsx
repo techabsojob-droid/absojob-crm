@@ -12,6 +12,8 @@ import {
 import { Badge, SectionCard, EmptyState, ModalShell } from "@/components/shared/ui";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { btn, fileToPayload, inputCls, Tabs, useAct } from "@/components/finance/kit";
+import ShareDialog, { WhatsAppButton } from "@/components/ta/ShareDialog";
+import WhatsAppIcon from "@/components/shared/WhatsAppIcon";
 import CandidateComms from "@/components/ta/CandidateComms";
 import CandidateCalls from "@/components/ta/CallLog";
 import { api } from "@/lib/api";
@@ -44,6 +46,7 @@ export default function TaCandidateProfilePage() {
     const [pipeOpen, setPipeOpen] = useState(false);
     const [pipe, setPipe] = useState({ jobId: "", screeningNotes: "", fitScore: "75" });
     const [share, setShare] = useState<any | null>(null);
+    const [messageApp, setMessageApp] = useState<string | null>(null);
     const [shareForm, setShareForm] = useState({ note: "", cc: "", attachResume: true });
     const [fb, setFb] = useState<any | null>(null);
     const [fbForm, setFbForm] = useState({ status: "SHORTLISTED", clientFeedback: "", rejectionReason: "" });
@@ -80,6 +83,7 @@ export default function TaCandidateProfilePage() {
 
     return (
         <div className="space-y-6 pb-16">
+            {messageApp && <ShareDialog target={{ applicationId: messageApp }} onClose={() => setMessageApp(null)} />}
             <div className="bg-white p-6 rounded-2xl border border-neutral-200/80 space-y-4">
                 <div className="flex items-start justify-between gap-4 flex-wrap">
                     <div className="flex items-start gap-3">
@@ -104,6 +108,7 @@ export default function TaCandidateProfilePage() {
                     <div className="flex items-center gap-2 flex-wrap">
                         <button onClick={() => setPipeOpen(true)} disabled={c.blacklisted} className={`${btn.primary} flex items-center gap-1.5 py-2`}><GitBranch size={14} /> Add to job</button>
                         <button onClick={() => openApps[0] ? setShare(openApps[0]) : toast.error("Add the candidate to a job first")} className={`${btn.ghost} flex items-center gap-1.5 py-2`}><Send size={14} /> Share with client</button>
+                        <button onClick={() => openApps[0] ? setMessageApp(openApps[0].id) : setTab("communicate")} className={`${btn.ghost} flex items-center gap-1.5 py-2 !text-[#128C4A]`}><WhatsAppIcon size={14} /> WhatsApp</button>
                         <button onClick={() => setTab("calls")} className={`${btn.ghost} flex items-center gap-1.5 py-2`}><Phone size={14} /> Log call</button>
                         <button onClick={() => setTab("communicate")} className={`${btn.ghost} flex items-center gap-1.5 py-2`}><Mail size={14} /> Contact</button>
                         <button onClick={() => setNoteOpen(true)} className={`${btn.ghost} flex items-center gap-1.5 py-2`}><MessageSquare size={14} /> Note</button>
@@ -183,6 +188,7 @@ export default function TaCandidateProfilePage() {
                                         </div>
                                         <div className="flex items-center gap-2">
                                             <Badge value={a.stage} />
+                                            <WhatsAppButton label={`Message about ${a.jobTitle} on WhatsApp or email`} onClick={() => setMessageApp(a.id)} />
                                             {!shared && !["REJECTED", "BACKED_OUT", "NOT_INTERESTED", "WITHDRAWN", "BLACKLISTED", "JOINED"].includes(a.stage) && <button onClick={() => setShare(a)} className={btn.soft}><Send size={11} className="inline" /> Share CV</button>}
                                             <Link href={`/ta/pipeline?candidate=${c.id}`} className={btn.ghost}>Pipeline</Link>
                                         </div>

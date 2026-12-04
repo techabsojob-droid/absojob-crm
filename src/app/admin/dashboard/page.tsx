@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { useState } from "react";
 import { MyWork } from "@/components/tasks/TaskWidgets";
+import { TaskCalendar } from "@/components/tasks/TaskCalendar";
 import { Kpi, KpiRow, OverviewTabs } from "@/components/shared/KpiStrip";
 
 type AdminTab = "today" | "positions" | "pipeline" | "team" | "clients" | "revenue" | "health";
@@ -126,6 +127,8 @@ export default function AdminDashboard() {
                 </div>
             </div>
 
+            <TaskCalendar />
+
             {/* 2. Key numbers — one compact strip, every tile opens its page */}
             <div className="bg-white rounded-2xl border border-neutral-200/80 shadow-xs divide-y divide-neutral-100">
                 <KpiRow title="Today">
@@ -186,7 +189,7 @@ export default function AdminDashboard() {
                 <SectionCard
                     title="Open positions & requisitions"
                     subtitle={`${positions.length} active client requisitions`}
-                    action={<Link href="/admin/jobs" className="text-xs font-medium text-primary hover:underline flex items-center gap-1">All jobs <ArrowRight size={12} /></Link>}
+                    action={<Link href="/admin/jobs" className="text-xs font-medium text-primary hover:underline flex items-center gap-1">Job Openings <ArrowRight size={12} /></Link>}
                 >
                     <PositionsSection positions={positions} />
                 </SectionCard>

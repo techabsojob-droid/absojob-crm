@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/mock/server";
 import { attendance, attendanceCorrections, users, hoursWorkedOf } from "@/lib/mock/data";
 import { employeeForUser } from "@/lib/mock/identity";
-import { attendanceMonth, dayKind, istNow, onApprovedLeave, punch, shiftFor, wfhAllowedOn } from "@/lib/mock/ess";
+import { attendanceMonth, closeFinishedLunch, dayKind, istNow, onApprovedLeave, punch, recordAway, shiftFor, takeBreak, wfhAllowedOn } from "@/lib/mock/ess";
 import { body } from "@/lib/mock/fin/http";
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     const shift = shiftFor(emp, me.orgId);
     const view = attendanceMonth(me, month);
     const today = attendance.find((a) => a.userId === me.id && a.date === now.date);
+    if (today) closeFinishedLunch(today);
     const kind = dayKind(me.orgId, now.date, emp?.location);
     const leave = onApprovedLeave(me.id, now.date);
 
@@ -42,12 +43,18 @@ export async function GET(request: Request) {
 }
 
 // POST { action: "check_in" | "check_out", mode?: "OFFICE" | "WFH" }
+//      { action: "lunch_start" | "pause_start" | "resume" }
+//      { action: "away", from, to } — the computer was asleep or locked
 export async function POST(request: Request) {
     const auth = await requireRole();
     if ("error" in auth) return auth.error;
     const b = await body(request);
-    if (!["check_in", "check_out"].includes(b.action)) return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-    const r = punch(auth.user, b.action, b.mode === "WFH" ? "WFH" : "OFFICE");
+    if (b.action === "away") {
+        const away = recordAway(auth.user, b.from, b.to);
+        return "error" in away ? NextResponse.json({ error: away.error }, { status: away.status }) : NextResponse.json(away);
+    }
+    if (!["check_in", "check_out", "lunch_start", "pause_start", "resume"].includes(b.action)) return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+    const r = ["lunch_start", "pause_start", "resume"].includes(b.action) ? takeBreak(auth.user, b.action) : punch(auth.user, b.action, b.mode === "WFH" ? "WFH" : "OFFICE");
     if ("error" in r) return NextResponse.json({ error: r.error }, { status: r.status });
     return NextResponse.json(r.record);
 }

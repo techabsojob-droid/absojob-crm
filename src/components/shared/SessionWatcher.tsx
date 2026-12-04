@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 const PING_EVERY_MS = 60_000;
-const OPEN_PATHS = ["/login", "/register", "/maintenance"];
+const OPEN_PATHS = ["/login", "/register", "/maintenance", "/apply/"];
 
 /**
  * Keeps the server's inactivity timeout honest:

@@ -6,7 +6,7 @@ import {
     onboardingRecords, auditLogs, ACTIVE_STAGES, STAGE_ORDER
 } from "@/lib/mock/data";
 import type { ApplicationStage, JobPriority } from "@/lib/types";
-import { canAccessJob, canWorkOnApplication, hasOrgWideRecruitmentAccess, teamScopeIds } from "@/lib/mock/pipeline";
+import { accessibleClientIds, canAccessJob, canWorkOnApplication, hasOrgWideRecruitmentAccess, teamScopeIds } from "@/lib/mock/pipeline";
 
 export async function GET(request: Request) {
     const auth = await requireRole("TA_MANAGER", "TA_RECRUITER", "SUPER_ADMIN");
@@ -15,12 +15,15 @@ export async function GET(request: Request) {
 
     const url = new URL(request.url);
     const period = url.searchParams.get("period") || "THIS_MONTH"; // TODAY, THIS_WEEK, THIS_MONTH, LAST_30_DAYS, ALL
-    const recruiterId = url.searchParams.get("recruiterId") || "ALL";
     const clientId = url.searchParams.get("clientId") || "ALL";
     const priority = url.searchParams.get("priority") || "ALL";
     const department = url.searchParams.get("department") || "ALL";
 
     const isManager = me.role === "TA_MANAGER" || me.role === "SUPER_ADMIN";
+    // Only leads can look at one recruiter; a recruiter's overview is always their own
+    const recruiterId = (isManager && url.searchParams.get("recruiterId")) || "ALL";
+    // Self + team for a TA Manager, just self for a recruiter, null (everyone) for Super Admin
+    const teamIds = teamScopeIds(me);
 
     // Date calculations
     const now = new Date();
@@ -48,17 +51,14 @@ export async function GET(request: Request) {
     // Base scoping: Org scoping + TA Manager or Recruiter scoping
     let orgJobs = jobs.filter((j) => j.orgId === me.orgId);
     let orgApps = applications.filter((a) => a.orgId === me.orgId);
-    const orgInterviews = interviews.filter((i) => i.orgId === me.orgId);
     let orgTasks = tasks.filter((t) => t.orgId === me.orgId);
     const orgOnboarding = onboardingRecords.filter((o) => o.orgId === me.orgId);
-    const orgCandidates = candidates.filter((c) => me.role === "SUPER_ADMIN" || c.orgId === me.orgId);
 
     // TA Manager: only requisitions of assigned clients and their team's tasks (Super Admin sees all)
     if (isManager && !hasOrgWideRecruitmentAccess(me)) {
-        const teamIds = teamScopeIds(me)!;
         orgJobs = orgJobs.filter((j) => canAccessJob(me, j));
         orgApps = orgApps.filter((a) => canWorkOnApplication(me, a));
-        orgTasks = orgTasks.filter((t) => teamIds.has(t.assignedToId) || t.createdById === me.id);
+        orgTasks = orgTasks.filter((t) => teamIds!.has(t.assignedToId) || t.createdById === me.id);
     }
     // Filter by user role if not manager
     if (!isManager) {
@@ -66,6 +66,13 @@ export async function GET(request: Request) {
         orgApps = orgApps.filter((a) => a.recruiterId === me.id);
         orgTasks = orgTasks.filter((t) => t.assignedToId === me.id);
     }
+
+    // Interviews and candidates follow the applications in scope
+    const scopedAppIds = new Set(orgApps.map((a) => a.id));
+    const scopedCandidateIds = new Set(orgApps.map((a) => a.candidateId));
+    let orgInterviews = interviews.filter((i) => i.orgId === me.orgId && (scopedAppIds.has(i.applicationId) || i.interviewerUserId === me.id));
+    const orgCandidates = candidates.filter((c) => me.role === "SUPER_ADMIN"
+        || (c.orgId === me.orgId && (scopedCandidateIds.has(c.id) || teamIds!.has(c.ownership?.assignedRecruiterId ?? ""))));
 
     // Apply Global Dashboard Filters
     if (recruiterId !== "ALL") {
@@ -78,6 +85,10 @@ export async function GET(request: Request) {
             const j = jobs.find((x) => x.id === a.jobId);
             return j?.clientId === clientId;
         });
+    }
+    if (recruiterId !== "ALL" || clientId !== "ALL") {
+        const filteredAppIds = new Set(orgApps.map((a) => a.id));
+        orgInterviews = orgInterviews.filter((i) => filteredAppIds.has(i.applicationId));
     }
     if (priority !== "ALL") {
         orgJobs = orgJobs.filter((j) => j.priority === priority);
@@ -536,15 +547,15 @@ export async function GET(request: Request) {
     attentionItems.sort((a, b) => priorityWeight[b.priority] - priorityWeight[a.priority]);
 
     // 14. TEAM WORKLOAD MATRIX (Recruiter-wise operational metrics)
-    const workloadIds = teamScopeIds(me);
-    const recruiterUsers = users.filter((u) => u.orgId === me.orgId && (u.role === "TA_RECRUITER" || u.role === "TA_MANAGER") && (!workloadIds || workloadIds.has(u.id)));
+    const recruiterUsers = users.filter((u) => u.orgId === me.orgId && (u.role === "TA_RECRUITER" || u.role === "TA_MANAGER") && (!teamIds || teamIds.has(u.id)));
     const teamWorkload = recruiterUsers.map((rec) => {
         const assignedJobs = jobs.filter((j) => j.assignedTas?.includes(rec.id) || j.primaryRecruiterId === rec.id);
         const recApps = applications.filter((a) => a.recruiterId === rec.id && a.orgId === me.orgId);
         const activeRecApps = recApps.filter((a) => ACTIVE_STAGES.includes(a.stage));
         const recTasks = tasks.filter((t) => t.assignedToId === rec.id && !t.completed);
         const recOverdue = recTasks.filter((t) => t.dueDate && new Date(t.dueDate) < todayStart).length;
-        const recInterviews = enrichedInterviews.filter((i) => i.recruiterId === rec.id && i.status === "SCHEDULED").length;
+        const recAppIds = new Set(recApps.map((a) => a.id));
+        const recInterviews = interviews.filter((i) => recAppIds.has(i.applicationId) && i.status === "SCHEDULED").length;
         const recOffers = recApps.filter((a) => a.stage === "OFFER_SENT" || a.stage === "OFFER_ACCEPTED").length;
 
         return {
@@ -562,7 +573,7 @@ export async function GET(request: Request) {
     });
 
     // 15. SOURCING CHANNEL PERFORMANCE
-    const sources = ["LINKEDIN", "JOB_PORTAL", "DATABASE", "AGENT_REFERRAL", "WALK_IN", "OTHER"] as const;
+    const sources = ["APPLY_LINK", "LINKEDIN", "JOB_PORTAL", "DATABASE", "AGENT_REFERRAL", "WALK_IN", "OTHER"] as const;
     const sourcePerformance = sources.map((src) => {
         const srcCandidates = orgCandidates.filter((c) => c.source === src);
         const candIds = new Set(srcCandidates.map((c) => c.id));
@@ -585,9 +596,10 @@ export async function GET(request: Request) {
     });
 
     // 16. CLIENT HEALTH OVERVIEW
-    const clientHealth = clients.filter((c) => c.orgId === me.orgId).map((cl) => {
-        const clJobs = jobs.filter((j) => j.clientId === cl.id && openJobStatuses.includes(j.status));
-        const clApps = applications.filter((a) => clJobs.some((j) => j.id === a.jobId));
+    const visibleClientIds = accessibleClientIds(me);
+    const clientHealth = clients.filter((c) => c.orgId === me.orgId && visibleClientIds.has(c.id)).map((cl) => {
+        const clJobs = orgJobs.filter((j) => j.clientId === cl.id && openJobStatuses.includes(j.status));
+        const clApps = orgApps.filter((a) => clJobs.some((j) => j.id === a.jobId));
         const clInterviews = enrichedInterviews.filter((i) => i.clientName === cl.companyName && i.status === "SCHEDULED");
         const clOffers = clApps.filter((a) => a.stage === "OFFER_SENT" || a.stage === "OFFER_ACCEPTED").length;
         const clJoins = clApps.filter((a) => a.stage === "JOINED").length;
@@ -617,7 +629,7 @@ export async function GET(request: Request) {
     // 17. RECENT RECRUITMENT ACTIVITY FEED
     const recruitmentActionKeywords = ["JOB", "STAGE", "INTERVIEW", "OFFER", "REFERRAL", "APPLICATION", "CANDIDATE"];
     const recentActivity = auditLogs
-        .filter((l) => l.orgId === me.orgId && recruitmentActionKeywords.some((k) => l.action.includes(k) || l.entity.toUpperCase().includes(k)))
+        .filter((l) => l.orgId === me.orgId && (!teamIds || teamIds.has(l.actorUserId ?? "")) && recruitmentActionKeywords.some((k) => l.action.includes(k) || l.entity.toUpperCase().includes(k)))
         .slice(0, 10)
         .map((l) => ({
             id: l.id,
