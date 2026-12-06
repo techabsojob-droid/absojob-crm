@@ -5,7 +5,7 @@ import AppShell from "@/components/shared/AppShell";
 import {
     LayoutDashboard, Briefcase, GitBranch, Users, CalendarClock, CheckSquare,
     BarChart3, UserPlus, ShieldCheck, Building2, CalendarCheck, Target, MessageSquareText, Handshake, PhoneCall,
-    FilePlus2, Clock, Gauge, Crosshair
+    FilePlus2, Clock, Gauge, Crosshair, ClipboardCheck
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { kpiSection } from "@/lib/access";
@@ -18,6 +18,7 @@ const TA_NAV_GROUPS: NavGroup[] = [
         items: [
             { label: "Overview", icon: LayoutDashboard, href: "/ta/dashboard", tooltipHint: "TA Command Center" },
             { label: "Tasks", icon: CheckSquare, href: "/ta/tasks", badgeKey: "tasks", badgeTone: "red", tooltipHint: "Tasks due today or overdue" },
+            { label: "Daily Report", icon: ClipboardCheck, href: "/ta/daily-report", tooltipHint: "Send your end-of-day report; managers see the team's here" },
         ],
     },
     {

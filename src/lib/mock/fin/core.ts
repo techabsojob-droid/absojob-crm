@@ -3,6 +3,7 @@
 import type { Client, ClientBillingProfile, Currency, FinanceSettings, User } from "@/lib/types";
 import { clients, emailOutbox, financeSettings, invoices, receipts, storedFiles, users } from "../data";
 import { commissionTermsFor, orgSettings } from "@/lib/org-settings";
+import { deliver, emailConfigured, type PersonalSender } from "@/lib/mailer";
 
 export const isFinance = (u: Pick<User, "role">) => u.role === "SUPER_ADMIN" || u.role === "FINANCE_ADMIN";
 
@@ -134,33 +135,40 @@ export const CURRENCIES: Currency[] = ["INR", "USD", "EUR", "GBP", "AED", "SGD"]
 
 // ─── Email (outbox + optional Resend delivery) ───────────────
 
-export function sendEmail(orgId: string, actor: Pick<User, "name">, msg: { to: string[]; subject: string; html: string; relatedType?: string; relatedId?: string; cc?: string[]; replyTo?: string; attachments?: { filename: string; content: string }[] }) {
+type MailInput = { to: string[]; subject: string; html: string; relatedType?: string; relatedId?: string; cc?: string[]; replyTo?: string; attachments?: { filename: string; content: string }[]; sendAs?: PersonalSender | null };
+
+function queueEmail(orgId: string, actor: Pick<User, "name">, msg: MailInput) {
     const to = msg.to.map((t) => t.trim()).filter((t) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t));
     const record = {
         id: `mail-${crypto.randomUUID().slice(0, 8)}`, orgId, to, subject: msg.subject, html: msg.html,
         relatedType: msg.relatedType ?? null, relatedId: msg.relatedId ?? null,
         attachments: (msg.attachments ?? []).map((a) => a.filename),
-        status: (process.env.RESEND_API_KEY ? "QUEUED" : "LOGGED") as "QUEUED" | "LOGGED" | "SENT" | "FAILED",
-        providerId: null as string | null, error: to.length ? null : "No valid recipient email", sentByName: actor.name, createdAt: new Date().toISOString(),
+        status: (msg.sendAs || emailConfigured() ? "QUEUED" : "LOGGED") as "QUEUED" | "LOGGED" | "SENT" | "FAILED",
+        providerId: null as string | null, error: to.length ? null : "No valid recipient email", sentByName: actor.name, fromAddress: msg.sendAs?.address ?? null, createdAt: new Date().toISOString(),
     };
     if (!to.length) record.status = "FAILED";
     emailOutbox.unshift(record);
-    // Real delivery when a provider key is configured; otherwise the outbox is the record of what would be sent
-    if (record.status === "QUEUED" && process.env.RESEND_API_KEY) {
-        fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ from: process.env.MAIL_FROM || "AbsoJob <notifications@absojob.com>", to, subject: msg.subject, html: msg.html, ...(msg.cc?.length ? { cc: msg.cc } : {}), ...(msg.replyTo ? { reply_to: msg.replyTo } : {}), ...(msg.attachments?.length ? { attachments: msg.attachments } : {}) }),
-        })
-            .then(async (r) => {
-                const body = await r.json().catch(() => ({}));
-                record.status = r.ok ? "SENT" : "FAILED";
-                record.providerId = (body as { id?: string }).id ?? null;
-                if (!r.ok) record.error = JSON.stringify(body).slice(0, 300);
-            })
-            .catch((e) => { record.status = "FAILED"; record.error = String(e).slice(0, 300); });
-    }
+    const run = async () => {
+        if (record.status !== "QUEUED") return record;
+        const { sendAs, ...mail } = msg;
+        const r = await deliver({ ...mail, to }, sendAs);
+        record.status = r.ok ? "SENT" : "FAILED";
+        if (r.ok) record.providerId = r.id; else record.error = r.error;
+        return record;
+    };
+    return { record, run };
+}
+
+/** Queues an email and sends it in the background (when a provider is configured). The outbox keeps every message. */
+export function sendEmail(orgId: string, actor: Pick<User, "name">, msg: MailInput) {
+    const { record, run } = queueEmail(orgId, actor, msg);
+    run().catch((e) => { record.status = "FAILED"; record.error = String(e).slice(0, 300); });
     return record;
+}
+
+/** Same, but waits until the provider has accepted (or refused) the email, so the caller can tell the user. */
+export async function sendEmailNow(orgId: string, actor: Pick<User, "name">, msg: MailInput) {
+    return queueEmail(orgId, actor, msg).run();
 }
 
 // ─── Files ───────────────────────────────────────────────────

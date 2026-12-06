@@ -4,11 +4,12 @@ import { addAudit, applications, candidates, interviews, jobs } from "@/lib/mock
 import { applyClosed, ensureApplyToken, interviewMessage, jdMessage, type ShareMessage } from "@/lib/mock/apply-link";
 import { bad, body } from "@/lib/mock/fin/http";
 import { sendEmail } from "@/lib/mock/finance";
+import { emailConfigured, personalSender } from "@/lib/mailer";
 import { canAccessJob, canWorkOnApplication, isRecruitmentManager } from "@/lib/mock/pipeline";
 import { esc } from "@/lib/mock/recruiter";
 
 const ROLES = ["SUPER_ADMIN", "TA_MANAGER", "TA_RECRUITER"] as const;
-const emailReady = () => !!process.env.RESEND_API_KEY;
+const emailReady = (me: Parameters<typeof personalSender>[0]) => !!personalSender(me) || emailConfigured();
 
 function baseUrl(request: Request) {
     if (process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
     }
     messages.push(jdMessage(job, link, me, cand));
     return NextResponse.json({
-        job: { id: job.id, title: job.title }, link, closed, messages, emailReady: emailReady(),
+        job: { id: job.id, title: job.title }, link, closed, messages, emailReady: emailReady(me),
         showClient: !!job.applyShowClient, canManage: isRecruitmentManager(me) && canAccessJob(me, job),
         applied: applications.filter((a) => a.jobId === job.id && a.appliedVia).length,
         candidate: cand ? { id: cand.id, name: cand.name, email: cand.email || null, phone: cand.whatsappNumber || cand.phone || null, applicationId: app!.id, blocked: !!(cand.doNotContact || cand.blacklisted) } : null,
@@ -66,10 +67,11 @@ export async function POST(request: Request) {
     const message = String(b.message ?? "").trim();
     if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to)) return bad("Enter a valid email address");
     if (!message || message.length > 5000) return bad("Message is empty or too long");
-    if (!emailReady()) return bad("Email sending is not set up in the CRM", 409);
+    if (!emailReady(me)) return bad("Email sending is not set up in the CRM", 409);
     const known = candidates.find((c) => c.orgId === me.orgId && c.email?.toLowerCase() === to);
     if (known && (known.doNotContact || known.blacklisted)) return bad(`${known.name} is marked do-not-contact`, 409);
     const mail = sendEmail(me.orgId, me, {
+        sendAs: personalSender(me),
         to: [to], subject: String(b.subject ?? "").trim().slice(0, 200) || `Job opening: ${job!.title}`, replyTo: me.email, relatedType: "Job", relatedId: job!.id,
         html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6">${esc(message).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1">$1</a>').replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/\n/g, "<br>")}</div>`,
     });

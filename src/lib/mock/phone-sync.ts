@@ -1,0 +1,210 @@
+// ─── Phone call-log sync ────────────────────────────────────────
+// A recruiter pairs the "AbsoJob Calls" Android app with their CRM login using a short code.
+// The app then sends the phone's call log. Each call is matched by number:
+//   candidate in the database   → logged on the candidate by itself (feedback can be added later)
+//   earlier outside contact     → logged as an outside call by itself
+//   colleague                   → dropped
+//   client contact / unknown    → kept in the recruiter's private "From your phone" list to log or ignore
+// Personal numbers nobody acts on are deleted after INBOX_DAYS.
+
+import { createHash, randomBytes, randomInt } from "crypto";
+import { nextTaskKey } from "@/lib/tasks";
+import { applications, callActivities, candidates, clients, externalCalls, tasks, users, addAudit, nextIds } from "./data";
+import { istDay, lastTen } from "@/lib/calls";
+import type { CallActivity, CallStatus, ExternalCallLog, PhoneDevice, PhoneInboxItem, PhoneSyncState, User } from "@/lib/types";
+
+export const PHONE_ROLES: User["role"][] = ["SUPER_ADMIN", "TA_MANAGER", "TA_RECRUITER"];
+const PAIR_MINS = 10;
+const INBOX_DAYS = 14;
+const INBOX_MAX = 300;
+const MAX_DEVICES = 3;
+const FIRST_SYNC_DAYS = 3; // a newly paired phone sends this much history
+const CLOSED = ["REJECTED", "JOINED", "BACKED_OUT", "NOT_INTERESTED", "WITHDRAWN"];
+
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+
+export function phoneState(u: User): PhoneSyncState {
+    u.phoneSync ??= { devices: [], pairing: null, inbox: [] };
+    u.phoneSync.devices ??= [];
+    u.phoneSync.inbox ??= [];
+    return u.phoneSync;
+}
+
+/** A new 6-digit pairing code, valid for 10 minutes. Only its hash is kept. */
+export function newPairingCode(u: User) {
+    const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+    const expiresAt = new Date(Date.now() + PAIR_MINS * 60_000).toISOString();
+    phoneState(u).pairing = { codeHash: sha(`${u.orgId}:${code}`), expiresAt };
+    return { code, expiresAt };
+}
+
+/** Exchanges a pairing code for a device token (shown to the app once). */
+export function pairDevice(code: string, deviceName: string) {
+    const clean = code.replace(/\D/g, "");
+    if (clean.length !== 6) return null;
+    const now = Date.now();
+    const u = users.find((x) => x.status === "ACTIVE" && PHONE_ROLES.includes(x.role) && x.phoneSync?.pairing
+        && Date.parse(x.phoneSync.pairing.expiresAt) > now && x.phoneSync.pairing.codeHash === sha(`${x.orgId}:${clean}`));
+    if (!u) return null;
+    const st = phoneState(u);
+    st.pairing = null;
+    const token = randomBytes(32).toString("base64url");
+    const device: PhoneDevice = {
+        id: `dev-${randomBytes(4).toString("hex")}`, name: deviceName.trim().slice(0, 60) || "Android phone",
+        tokenHash: sha(token), pairedAt: new Date().toISOString(), lastSyncAt: null,
+        lastCallAt: new Date(now - FIRST_SYNC_DAYS * 86400000).toISOString(),
+    };
+    // Keep the newest few phones; pairing again on the same phone replaces its old entry
+    st.devices = [device, ...st.devices.filter((d) => d.name !== device.name)].slice(0, MAX_DEVICES);
+    addAudit({ orgId: u.orgId, actorUserId: u.id, actorRole: u.role, action: "PHONE_PAIRED", entity: "User", entityId: u.id, detail: `Connected the phone "${device.name}" for call-log sync` });
+    return { user: u, device, token };
+}
+
+/** The user and device a phone's bearer token belongs to. */
+export function deviceFromRequest(request: Request) {
+    const m = /^Bearer\s+(\S{20,200})$/i.exec(request.headers.get("authorization") ?? "");
+    if (!m) return null;
+    const h = sha(m[1]);
+    for (const u of users) {
+        const d = u.phoneSync?.devices?.find((x) => x.tokenHash === h);
+        if (d) return u.status === "ACTIVE" && PHONE_ROLES.includes(u.role) ? { user: u, device: d } : null;
+    }
+    return null;
+}
+
+export interface PhoneCallIn { number: string; name: string | null; type: number; date: number; durationSecs: number }
+
+/** Parses the app's call list (Android CallLog types: 1 in, 2 out, 3 missed, 5 rejected; others ignored). */
+export function parsePhoneCalls(v: unknown): PhoneCallIn[] {
+    if (!Array.isArray(v)) return [];
+    const now = Date.now();
+    return v.slice(0, 1000).flatMap((x) => {
+        const o = (x ?? {}) as Record<string, unknown>;
+        const number = String(o.number ?? "").replace(/[^\d+]/g, "").slice(0, 20);
+        const type = Number(o.type);
+        const date = Number(o.date);
+        const durationSecs = Math.max(0, Math.min(36000, Math.round(Number(o.duration) || 0)));
+        if (lastTen(number).length < 10 || ![1, 2, 3, 5].includes(type) || !Number.isFinite(date) || date > now + 600_000 || date < now - 60 * 86400000) return [];
+        const name = o.name ? String(o.name).trim().slice(0, 80) || null : null;
+        return [{ number, name, type, date, durationSecs }];
+    });
+}
+
+const directionOf = (t: number): PhoneInboxItem["direction"] => (t === 1 ? "INCOMING" : t === 2 ? "OUTGOING" : t === 3 ? "MISSED" : "REJECTED");
+const statusOf = (c: PhoneCallIn): CallStatus => (c.durationSecs > 0 ? "CONNECTED" : "NOT_ANSWERED");
+const minsOf = (secs: number) => (secs > 0 ? Math.max(1, Math.round(secs / 60)) : null);
+const remarkOf = (c: PhoneCallIn) => {
+    const d = directionOf(c.type);
+    if (c.durationSecs > 0) return `${d === "INCOMING" ? "Incoming" : "Outgoing"} call, ${Math.floor(c.durationSecs / 60)}m ${c.durationSecs % 60}s (from phone). Feedback not added yet.`;
+    return d === "OUTGOING" ? "No answer (from phone)" : d === "MISSED" ? "Missed call from them (from phone)" : "Call declined (from phone)";
+};
+
+/** Numbers the org's colleagues use: calls to them are not work with candidates. */
+const colleagueNumbers = (orgId: string) => new Set(users.filter((u) => u.orgId === orgId && u.phone).map((u) => lastTen(u.phone)));
+
+/** Saves the phone's calls. Returns counts for the app to show. */
+export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallIn[]) {
+    const st = phoneState(u);
+    const nowIso = new Date().toISOString();
+    const since = device.lastCallAt ? Date.parse(device.lastCallAt) : 0;
+    const colleagues = colleagueNumbers(u.orgId);
+    const seen = new Set([
+        ...callActivities.filter((c) => c.recruiterId === u.id && c.phoneCallKey).map((c) => c.phoneCallKey!),
+        ...externalCalls.filter((c) => c.recruiterId === u.id && c.phoneCallKey).map((c) => c.phoneCallKey!),
+        ...st.inbox.map((i) => i.key),
+    ]);
+    const out = { received: calls.length, candidates: 0, outside: 0, review: 0, skipped: 0, callBacks: 0 };
+    let newest = since;
+
+    for (const c of [...calls].sort((a, b) => a.date - b.date)) {
+        const p10 = lastTen(c.number);
+        const key = `${p10}:${Math.floor(c.date / 1000)}`;
+        if (c.date <= since || seen.has(key) || colleagues.has(p10)) { out.skipped++; continue; }
+        seen.add(key);
+        newest = Math.max(newest, c.date);
+        const calledAt = new Date(c.date).toISOString();
+        const callType = c.type === 2 ? "OUTGOING" : "INCOMING";
+
+        // 1. A candidate in the database
+        const cand = candidates.find((x) => x.orgId === u.orgId && !x.archived && lastTen(x.phone) === p10);
+        if (cand) {
+            // The job: their open application I work on, else their only open one
+            const open = applications.filter((a) => a.candidateId === cand.id && !CLOSED.includes(a.stage))
+                .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
+            const app = open.find((a) => a.recruiterId === u.id) ?? (open.length === 1 ? open[0] : undefined);
+            const call: CallActivity = {
+                id: nextIds.call(), orgId: u.orgId, candidateId: cand.id, applicationId: app?.id ?? null, jobId: app?.jobId ?? null,
+                recruiterId: u.id, calledAt, durationMins: minsOf(c.durationSecs), callType, callStatus: statusOf(c),
+                purpose: cand.status === "NEW" || app?.stage === "SOURCED" ? "INITIAL_SCREENING" : "FOLLOW_UP",
+                remarks: remarkOf(c), fromPhone: true, phoneCallKey: key, feedbackPending: c.durationSecs > 0,
+                followUpTaskId: null, createdAt: nowIso,
+            };
+            // They called and nobody picked up: a call-back reminder, unless one is already open
+            if (c.type === 3 || c.type === 5) {
+                const open = tasks.some((t) => t.orgId === u.orgId && !t.completed && t.type === "FOLLOW_UP" && t.relatedType === "CANDIDATE" && t.relatedId === cand.id && t.assignedToId === u.id);
+                if (!open) {
+                    call.followUpTaskId = nextIds.task();
+                    call.nextAction = "CALL_BACK";
+                    call.followUpDate = istDay(nowIso);
+                    tasks.push({
+                        id: call.followUpTaskId, orgId: u.orgId, key: nextTaskKey(tasks, u.orgId), type: "FOLLOW_UP", status: "TODO",
+                        labels: ["candidate", "call", "missed call"], watcherIds: [], relatedType: "CANDIDATE", relatedId: cand.id,
+                        assignedToId: u.id, createdById: u.id, title: `Call back ${cand.name} (missed call)`,
+                        description: `${cand.name} called at ${new Date(c.date).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" })} and the call was not picked up.`,
+                        dueDate: istDay(nowIso), priority: "HIGH", linkedApplicationId: app?.id ?? null, completed: false, completedAt: null, createdAt: nowIso,
+                    });
+                    out.callBacks++;
+                }
+            }
+            if (callType === "OUTGOING" && cand.status === "NEW") cand.status = "CONTACTED";
+            callActivities.push(call);
+            out.candidates++;
+            continue;
+        }
+
+        // 2. Someone already called from outside data (a portal, a sheet): log again on the same person
+        const prev = externalCalls.filter((x) => x.orgId === u.orgId && lastTen(x.phone) === p10 && !x.convertedCandidateId)
+            .sort((a, b) => +new Date(b.calledAt) - +new Date(a.calledAt))[0];
+        if (prev) {
+            const x: ExternalCallLog = {
+                id: nextIds.externalCall(), orgId: u.orgId, recruiterId: u.id,
+                personName: prev.personName, phone: prev.phone, email: prev.email ?? null, source: prev.source, sourceDetail: prev.sourceDetail ?? null,
+                currentCompany: prev.currentCompany ?? null, currentDesignation: prev.currentDesignation ?? null,
+                totalExperienceYears: prev.totalExperienceYears ?? null, skills: prev.skills ?? [], jobId: prev.jobId ?? null,
+                calledAt, durationMins: minsOf(c.durationSecs), callType, callStatus: statusOf(c), purpose: "FOLLOW_UP",
+                remarks: remarkOf(c), fromPhone: true, phoneCallKey: key, feedbackPending: c.durationSecs > 0, followUpTaskId: null, createdAt: nowIso,
+            };
+            externalCalls.push(x);
+            out.outside++;
+            continue;
+        }
+
+        // 3. A client contact or an unknown number: the recruiter decides
+        const client = clients.find((x) => x.orgId === u.orgId && lastTen(x.contactPhone) === p10);
+        st.inbox.unshift({
+            id: `pin-${randomBytes(4).toString("hex")}`, key, phone: c.number, contactName: c.name, calledAt, durationSecs: c.durationSecs,
+            direction: directionOf(c.type), match: client ? { kind: "CLIENT", id: client.id, label: `${client.contactPerson} (${client.companyName})` } : null,
+        });
+        out.review++;
+    }
+
+    // Old and extra entries go; the list stays small
+    const cutoff = Date.now() - INBOX_DAYS * 86400000;
+    st.inbox = st.inbox.filter((i) => Date.parse(i.calledAt) >= cutoff).sort((a, b) => b.calledAt.localeCompare(a.calledAt)).slice(0, INBOX_MAX);
+    device.lastSyncAt = nowIso;
+    if (newest > since) device.lastCallAt = new Date(newest).toISOString();
+    if (out.candidates || out.outside) {
+        addAudit({ orgId: u.orgId, actorUserId: u.id, actorRole: u.role, action: "PHONE_CALLS_SYNCED", entity: "User", entityId: u.id,
+            detail: `Phone "${device.name}": ${out.candidates} candidate call${out.candidates === 1 ? "" : "s"} and ${out.outside} outside call${out.outside === 1 ? "" : "s"} logged by themselves` });
+    }
+    return out;
+}
+
+/** The user's review list, without numbers that have since been logged or added to the database. */
+export function phoneInbox(u: User) {
+    const st = phoneState(u);
+    const known = (p10: string) => candidates.some((x) => x.orgId === u.orgId && !x.archived && lastTen(x.phone) === p10)
+        || externalCalls.some((x) => x.orgId === u.orgId && x.recruiterId === u.id && lastTen(x.phone) === p10 && Date.parse(x.createdAt) >= Date.now() - INBOX_DAYS * 86400000);
+    st.inbox = st.inbox.filter((i) => !known(lastTen(i.phone)));
+    return st.inbox;
+}

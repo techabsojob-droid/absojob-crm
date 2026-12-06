@@ -5,7 +5,7 @@ import AppShell from "@/components/shared/AppShell";
 import {
     LayoutDashboard, Building2, Briefcase, Users, Wallet,
     BarChart3, Megaphone, ScrollText, Settings, CalendarClock,
-    Award, CheckSquare, TrendingUp, ShieldCheck, Sparkles, SlidersHorizontal, UserCheck, HelpCircle, GitBranch, HeartHandshake, } from "lucide-react";
+    Award, CheckSquare, TrendingUp, ShieldCheck, Sparkles, SlidersHorizontal, UserCheck, HelpCircle, GitBranch, HeartHandshake, ClipboardCheck, } from "lucide-react";
 
 const ADMIN_NAV_GROUPS: NavGroup[] = [
     {
@@ -36,6 +36,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
         items: [
             { label: "Team", icon: Users, href: "/admin/team" },
             { label: "Performance", icon: TrendingUp, href: "/admin/performance" },
+            { label: "Daily Report", icon: ClipboardCheck, href: "/admin/daily-report", tooltipHint: "Send your end-of-day report and see everyone's" },
         ],
     },
     {

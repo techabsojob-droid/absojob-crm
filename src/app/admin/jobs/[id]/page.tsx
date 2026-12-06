@@ -9,11 +9,12 @@ import {
     Edit2, Check, X, ShieldAlert, Award, FileText, Download, Eye,
     ExternalLink, Layers, GitBranch, ArrowRight, UserCheck, MessageSquare,
     DollarSign, Sparkles, Filter, ChevronRight, Share2, CornerDownRight,
-    TrendingUp, ShieldCheck, History, SlidersHorizontal, RefreshCw
+    TrendingUp, ShieldCheck, History, SlidersHorizontal, RefreshCw, ClipboardList
 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader, StatCard, Badge, SectionCard, ModalShell, EmptyState, inr } from "@/components/shared/ui";
 import JobExportMenu from "@/components/shared/JobExportMenu";
+import TrackerDialog from "@/components/ta/TrackerDialog";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { RelatedTasks } from "@/components/tasks/TaskWidgets";
 import { JobOverview, JobIconButton } from "@/components/shared/JobOverview";
@@ -44,6 +45,7 @@ export default function Job360Page({ params }: { params: Promise<{ id: string }>
 
     // Action modals
     const [editModalOpen, setEditModalOpen] = useState(false);
+    const [trackerOpen, setTrackerOpen] = useState(false);
     const [statusModalOpen, setStatusModalOpen] = useState(false);
     const [assignModalOpen, setAssignModalOpen] = useState(false);
     const [targetStatus, setTargetStatus] = useState("");
@@ -211,6 +213,9 @@ export default function Job360Page({ params }: { params: Promise<{ id: string }>
 
                     {/* Top Requisition Actions */}
                     <div className="flex items-center gap-2 flex-wrap">
+                        <button type="button" onClick={() => setTrackerOpen(true)} className="px-3.5 py-2 border border-neutral-200 rounded-md text-xs font-semibold text-neutral-800 hover:bg-neutral-50 flex items-center gap-1.5">
+                            <ClipboardList size={14} /> Send tracker
+                        </button>
                         <JobExportMenu jobId={job.id} />
                         {job.status === "PENDING_APPROVAL" && (
                             <button
@@ -1280,6 +1285,7 @@ export default function Job360Page({ params }: { params: Promise<{ id: string }>
                     </div>
                 </div>
             </ModalShell>
+            {trackerOpen && <TrackerDialog jobId={job.id} onClose={() => setTrackerOpen(false)} />}
         </div>
     );
 }

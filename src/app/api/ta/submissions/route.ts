@@ -6,6 +6,7 @@ import { sendEmail } from "@/lib/mock/finance";
 import { canAccessJobId, canWorkOnApplication } from "@/lib/mock/pipeline";
 import { esc, resumeFileOf } from "@/lib/mock/recruiter";
 import type { CandidateClientSubmission } from "@/lib/types";
+import { personalSender } from "@/lib/mailer";
 
 const TA = ["SUPER_ADMIN", "TA_MANAGER", "TA_RECRUITER"] as const;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -65,6 +66,7 @@ ${note ? `<p>${esc(note).replace(/\n/g, "<br>")}</p>` : ""}
 <p>Regards,<br>${esc(me.name)}<br>${esc(me.email)} · ${esc(me.phone)}</p></div>`;
 
     const mail = sendEmail(me.orgId, me, {
+        sendAs: personalSender(me),
         to: [client.contactEmail], cc, replyTo: me.email, subject: `Profile for ${job.title}: ${cand.name}`, html,
         relatedType: "Application", relatedId: app.id,
         attachments: resume ? [{ filename: resume.name, content: resume.dataBase64 }] : undefined,

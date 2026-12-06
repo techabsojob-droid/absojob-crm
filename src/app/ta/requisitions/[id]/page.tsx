@@ -9,7 +9,7 @@ import {
     Edit2, Check, X, ShieldAlert, Award, FileText, Download, Eye,
     ExternalLink, Layers, GitBranch, ArrowRight, UserCheck, MessageSquare,
     DollarSign, Sparkles, Filter, ChevronRight, Share2, CornerDownRight,
-    TrendingUp, ShieldCheck, History, SlidersHorizontal, RefreshCw, Link2, UserPlus
+    TrendingUp, ShieldCheck, History, SlidersHorizontal, RefreshCw, Link2, UserPlus, ClipboardList
 } from "lucide-react";
 import { JobOverview, JobIconButton } from "@/components/shared/JobOverview";
 import { toast } from "sonner";
@@ -19,6 +19,7 @@ import { SkeletonPulse } from "@/components/shared/UIStates";
 import { RelatedTasks } from "@/components/tasks/TaskWidgets";
 import { LogCallModal, CALL_STATUS, CALL_NEXT_ACTION } from "@/components/ta/CallLog";
 import ShareDialog, { WhatsAppButton, type ShareTarget } from "@/components/ta/ShareDialog";
+import TrackerDialog from "@/components/ta/TrackerDialog";
 import WhatsAppIcon from "@/components/shared/WhatsAppIcon";
 import AddCandidateDialog from "@/components/ta/AddCandidateDialog";
 import { ago } from "@/components/finance/kit";
@@ -73,6 +74,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
     const [appSearch, setAppSearch] = useState("");
     const [addOpen, setAddOpen] = useState(false);
     const [share, setShare] = useState<ShareTarget | null>(null);
+    const [trackerOpen, setTrackerOpen] = useState(false);
     const [callFor, setCallFor] = useState<any>(null);
 
     // Query for Job 360 Details
@@ -276,6 +278,9 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                         )}
                         <button type="button" onClick={() => setShare({ jobId: job.id })} className="px-3.5 py-2 bg-[#128C4A] hover:bg-[#0E7A40] text-white rounded-md text-xs font-semibold flex items-center gap-1.5">
                             <WhatsAppIcon size={14} /> Share &amp; apply link
+                        </button>
+                        <button type="button" onClick={() => setTrackerOpen(true)} className="px-3.5 py-2 border border-neutral-200 rounded-md text-xs font-semibold text-neutral-800 hover:bg-neutral-50 flex items-center gap-1.5">
+                            <ClipboardList size={14} /> Send tracker
                         </button>
                         <JobExportMenu jobId={job.id} />
                         <Link
@@ -1114,6 +1119,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
 
             {/* Log a call against one application */}
             {share && <ShareDialog target={share} onClose={() => setShare(null)} />}
+            {trackerOpen && <TrackerDialog jobId={job.id} onClose={() => setTrackerOpen(false)} />}
             {callFor && (
                 <LogCallModal
                     candidateId={callFor.candidateId}

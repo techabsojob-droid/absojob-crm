@@ -4,12 +4,13 @@ import { useDeferredValue, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, AlarmClock, Clock, Database, ExternalLink, Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Search, ThumbsUp, UserPlus } from "lucide-react";
+import { AlertTriangle, AlarmClock, Clock, Database, ExternalLink, Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Search, Smartphone, ThumbsUp, UserPlus } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import { Badge, EmptyState, ModalShell, SectionCard, StatCard } from "@/components/shared/ui";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { inputCls } from "@/components/finance/kit";
 import {
-    CallForm, CallDetails, CallHistory, callLabel, CALL_INTEREST, CALL_NEXT_ACTION, CALL_STATUS, QUICK_FILTERS, QuickFilterChips, type QuickFilter, type Call,
+    CallForm, CallDetails, CallHistory, callLabel, CALL_INTEREST, CALL_NEXT_ACTION, CALL_STATUS, QUICK_FILTERS, QuickFilterChips, callPrefillFrom, type QuickFilter, type Call, type CallPrefill,
 } from "@/components/ta/CallLog";
 import { api } from "@/lib/api";
 
@@ -38,12 +39,22 @@ const lbl = "block text-[11px] font-bold text-neutral-600 space-y-1";
 const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 /** Outside call → the shape the shared call history / detail components render. */
+/** The person on an outside call, as the log-call form's fields. */
+const personOf = (c: OutsideCall): Partial<typeof EMPTY_PERSON> => ({
+    personName: c.personName, phone: c.phone, email: c.email ?? "", source: c.source, sourceDetail: c.sourceDetail ?? "",
+    currentCompany: c.currentCompany ?? "", currentDesignation: c.currentDesignation ?? "",
+    totalExperienceYears: c.totalExperienceYears != null ? String(c.totalExperienceYears) : "", skills: (c.skills ?? []).join(", "), jobId: c.jobId ?? "",
+});
 export const asCall = (c: OutsideCall): Call => ({ ...c, candidateId: c.convertedCandidateId ?? "", candidateName: c.personName, candidatePhone: c.phone, applicationId: null });
 
 const EMPTY_PERSON = { personName: "", phone: "", email: "", source: "", sourceDetail: "", currentCompany: "", currentDesignation: "", totalExperienceYears: "", skills: "", jobId: "" };
 
 /** Log a call to someone who is not in the candidate database (numbers from portals, sheets, references). */
-export function OutsideCallDialog({ onClose, onUseDatabase, prefill }: { onClose: () => void; onUseDatabase: (candidateId: string) => void; prefill?: Partial<typeof EMPTY_PERSON> }) {
+export function OutsideCallDialog({ onClose, onUseDatabase, prefill, callPrefill, extraBody }: {
+    onClose: () => void; onUseDatabase: (candidateId: string) => void; prefill?: Partial<typeof EMPTY_PERSON>;
+    /** From the phone: the call's time and length, and what links it back (phoneInboxId / replacesCallId) */
+    callPrefill?: CallPrefill; extraBody?: Record<string, unknown>;
+}) {
     const [p, setP] = useState({ ...EMPTY_PERSON, ...prefill });
     const [about, setAbout] = useState(false);
     const set = (k: keyof typeof EMPTY_PERSON) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setP({ ...p, [k]: e.target.value });
@@ -63,14 +74,14 @@ export function OutsideCallDialog({ onClose, onUseDatabase, prefill }: { onClose
         skills: p.skills || (last.skills ?? []).join(", "), jobId: p.jobId || last.jobId || "",
     }));
     const extra = useMemo(() => ({
-        ...p, skills: p.skills.split(",").map((x) => x.trim()).filter(Boolean), jobId: p.jobId || undefined,
-    }), [p]);
+        ...p, skills: p.skills.split(",").map((x) => x.trim()).filter(Boolean), jobId: p.jobId || undefined, ...extraBody,
+    }), [p, extraBody]);
 
     return (
         <ModalShell title="Log a call · outside contact" onClose={onClose} wide>
             <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
                 <div className="lg:col-span-3">
-                    <CallForm endpoint="/api/ta/external-calls" extra={extra} hideJob onDone={onClose}>
+                    <CallForm endpoint="/api/ta/external-calls" extra={extra} hideJob onDone={onClose} callPrefill={callPrefill}>
                         <div className="space-y-2">
                             <p className="text-[13px] font-semibold text-neutral-800">Who did you call? <span className="font-normal text-neutral-500 text-[12px]">· not in the candidate database</span></p>
                             <div className="grid grid-cols-2 gap-2">
@@ -222,7 +233,7 @@ export function AddToDatabaseDialog({ call, onClose }: { call: OutsideCall; onCl
 
 /** The outside-data call log: its own filters, numbers and list, separate from database calls. */
 export function OutsideCallsLog({ manager, range, onLog, onUseDatabase }: {
-    manager: boolean; range: { from: string; to: string }; onLog: (prefill?: Partial<typeof EMPTY_PERSON>) => void; onUseDatabase: (candidateId: string) => void;
+    manager: boolean; range: { from: string; to: string }; onLog: (prefill?: Partial<typeof EMPTY_PERSON>, fromPhone?: { callPrefill: CallPrefill; extraBody: Record<string, unknown> }) => void; onUseDatabase: (candidateId: string) => void;
 }) {
     const [scope, setScope] = useState<"mine" | "team">("mine");
     const [quick, setQuick] = useState<QuickFilter>("");
@@ -233,6 +244,7 @@ export function OutsideCallsLog({ manager, range, onLog, onUseDatabase }: {
     const q = useDeferredValue(search.trim());
     const [detail, setDetail] = useState<OutsideCall | null>(null);
     const [adding, setAdding] = useState<OutsideCall | null>(null);
+    const myId = useAuth().user?.id;
 
     const params = useMemo(() => {
         const p = new URLSearchParams({ scope });
@@ -311,7 +323,7 @@ export function OutsideCallsLog({ manager, range, onLog, onUseDatabase }: {
                                                     <td className="px-2 py-2.5"><p className="font-bold text-neutral-900">{c.personName}</p><p className="text-neutral-400">{c.phone}</p>{(c.currentDesignation || c.currentCompany) && <p className="text-neutral-500 truncate max-w-[180px]">{[c.currentDesignation, c.currentCompany].filter(Boolean).join(" at ")}</p>}</td>
                                                     <td className="px-2 py-2.5 whitespace-nowrap"><p className="text-neutral-700">{callLabel(LEAD_SOURCES, c.source)}</p>{c.sourceDetail && <p className="text-neutral-400 truncate max-w-[140px]">{c.sourceDetail}</p>}</td>
                                                     <td className="px-2 py-2.5 max-w-[160px]"><p className="text-neutral-700 truncate">{c.jobTitle ?? <span className="text-neutral-400">General</span>}</p></td>
-                                                    <td className="px-2 py-2.5 space-y-1"><Badge value={c.callStatus} label={callLabel(CALL_STATUS, c.callStatus)} />{c.candidateInterest && <div><Badge value={c.candidateInterest} label={callLabel(CALL_INTEREST, c.candidateInterest)} /></div>}</td>
+                                                    <td className="px-2 py-2.5 space-y-1"><Badge value={c.callStatus} label={callLabel(CALL_STATUS, c.callStatus)} />{c.candidateInterest && <div><Badge value={c.candidateInterest} label={callLabel(CALL_INTEREST, c.candidateInterest)} /></div>}{c.fromPhone && <p className={`inline-flex items-center gap-1 text-[10px] font-semibold ${c.feedbackPending ? "text-amber-700" : "text-neutral-400"}`}><Smartphone size={10} /> {c.feedbackPending ? "From phone · add feedback" : "From phone"}</p>}</td>
                                                     <td className="px-2 py-2.5 max-w-[220px]"><p className="text-neutral-700 line-clamp-2">{c.callOutcome || c.remarks}</p></td>
                                                     <td className="px-2 py-2.5 whitespace-nowrap">
                                                         {c.nextAction ? <p className="font-semibold text-primary">{callLabel(CALL_NEXT_ACTION, c.nextAction)}</p> : <span className="text-neutral-300">—</span>}
@@ -361,6 +373,9 @@ export function OutsideCallsLog({ manager, range, onLog, onUseDatabase }: {
                             ) : (
                                 <>
                                     <button type="button" onClick={() => { setAdding(detail); setDetail(null); }} className="px-3 py-2 rounded-xl border border-primary/30 text-primary text-xs font-bold hover:bg-primary/5 flex items-center gap-1.5"><UserPlus size={13} /> Add to database</button>
+                                    {detail.fromPhone && detail.feedbackPending && detail.recruiterId === myId && (
+                                        <button type="button" onClick={() => { const d = detail; setDetail(null); onLog(personOf(d), { callPrefill: callPrefillFrom(d), extraBody: { replacesCallId: d.id } }); }} className="px-3 py-2 rounded-md bg-amber-600 text-white text-xs font-medium flex items-center gap-1.5"><Smartphone size={13} /> Add feedback</button>
+                                    )}
                                     <button type="button" onClick={() => { const d = detail; setDetail(null); onLog({ phone: d.phone }); }} className="px-3 py-2 rounded-md bg-primary text-white text-xs font-medium flex items-center gap-1.5"><Clock size={13} /> Log another call</button>
                                 </>
                             )}

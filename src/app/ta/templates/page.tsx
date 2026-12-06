@@ -8,7 +8,7 @@ import { btn, inputCls, useAct } from "@/components/finance/kit";
 import { api } from "@/lib/api";
 
 interface Tpl { id: string; name: string; channel: string; audience: string; subject: string | null; body: string; createdByName: string; createdAt: string }
-const PLACEHOLDERS = ["candidateName", "jobTitle", "clientName", "interviewDate", "recruiterName", "companyName", "contactPerson"];
+const PLACEHOLDERS = ["candidateName", "jobTitle", "clientName", "interviewDate", "recruiterName", "companyName", "contactPerson", "candidateCount", "cvCount", "date", "tracker"];
 
 export default function TemplatesPage() {
     const { data } = useQuery<Tpl[]>({ queryKey: ["ta-templates"], queryFn: () => api("/api/ta/templates") });

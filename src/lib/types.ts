@@ -44,6 +44,38 @@ export interface User {
   mfaSecretEnc?: string | null;
   /** Secret generated during enrolment, kept until the first code is confirmed. */
   mfaPendingSecretEnc?: string | null;
+  /** The user's own Gmail for sending trackers and candidate emails, with its App Password encrypted like the TOTP secret. */
+  mailAddress?: string | null;
+  mailPassEnc?: string | null;
+  mailVerifiedAt?: string | null;
+  /** The user's Android phone(s) that send their call log to the CRM. Never sent to the browser. */
+  phoneSync?: PhoneSyncState | null;
+}
+
+// ─── Phone call-log sync (CRM Calls Android app) ──
+export interface PhoneDevice {
+  id: string;
+  name: string; // e.g. "Samsung SM-A155F"
+  tokenHash: string; // sha256 of the device token; the token itself lives only on the phone
+  pairedAt: string;
+  lastSyncAt: string | null;
+  lastCallAt: string | null; // newest call received from this phone; older ones are skipped
+}
+/** A call from the phone that the CRM could not log by itself (number not in the CRM, or a client). Only its owner sees it. */
+export interface PhoneInboxItem {
+  id: string;
+  key: string; // device + number + time, to drop repeats
+  phone: string;
+  contactName: string | null; // the name saved in the phone's contacts
+  calledAt: string;
+  durationSecs: number;
+  direction: "INCOMING" | "OUTGOING" | "MISSED" | "REJECTED";
+  match: { kind: "CLIENT"; id: string; label: string } | null;
+}
+export interface PhoneSyncState {
+  devices: PhoneDevice[];
+  pairing: { codeHash: string; expiresAt: string } | null;
+  inbox: PhoneInboxItem[];
 }
 
 // ─── Clients (companies whose positions we fill) ──────────────
@@ -253,6 +285,8 @@ export interface JobRequisition {
   applyToken?: string | null;
   applyLinkOff?: boolean;
   applyShowClient?: boolean; // client name is hidden from the public page unless a team lead turns this on
+  // Candidate trackers sent from this opening (newest first, last 50)
+  trackerLog?: TrackerSend[];
   priority: JobPriority;
   priorityReason?: string;
   openings: number;
@@ -341,6 +375,18 @@ export interface WorkExperienceItem {
   teamSize?: number;
   reasonForLeaving?: string;
   description?: string;
+}
+
+export interface TrackerSend {
+  id: string;
+  at: string;
+  byId: string;
+  byName: string;
+  channel: "EMAIL" | "WHATSAPP" | "DOWNLOAD";
+  to: string | null; // email address or phone, if given
+  format: "xlsx" | "pdf" | "text";
+  applicationIds: string[];
+  fields: string[];
 }
 
 export interface EducationItem {
@@ -700,6 +746,10 @@ export interface CallActivity {
   currentLocation?: string | null;
   interviewAvailability?: string | null; // e.g. "Weekdays after 6 PM"
   recordingUrl?: string | null; // link to the call recording, if the dialer keeps one
+  /** Logged by itself from the recruiter's Android call log; feedback can be added later. */
+  fromPhone?: boolean;
+  phoneCallKey?: string | null;
+  feedbackPending?: boolean;
   remarks: string;
   nextAction?: CallNextAction | null;
   followUpDate?: string | null; // YYYY-MM-DD
@@ -759,6 +809,9 @@ export interface ExternalCallLog {
   interviewAvailability?: string | null;
   recordingUrl?: string | null;
   callOutcome?: string | null;
+  fromPhone?: boolean; // logged by itself from the recruiter's Android call log
+  phoneCallKey?: string | null;
+  feedbackPending?: boolean;
   remarks: string;
   nextAction?: CallNextAction | null;
   followUpDate?: string | null;

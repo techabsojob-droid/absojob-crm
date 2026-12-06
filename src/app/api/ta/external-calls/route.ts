@@ -160,6 +160,11 @@ export async function POST(request: Request) {
 
     const parsed = parseCall(b);
     if (!parsed.ok) return bad(parsed.error);
+    // From the phone: feedback for a call it logged by itself, or a call from the "From your phone" list
+    const replaces = b.replacesCallId ? externalCalls.find((c) => c.id === b.replacesCallId && c.orgId === me.orgId && c.recruiterId === me.id && c.fromPhone) : undefined;
+    if (b.replacesCallId && !replaces) return bad("The phone call to add feedback to was not found", 404);
+    const inbox = me.phoneSync?.inbox ?? [];
+    const fromInbox = b.phoneInboxId ? inbox.find((i) => i.id === b.phoneInboxId) : undefined;
     const now = new Date().toISOString();
     const row: ExternalCallLog = {
         id: nextIds.externalCall(),
@@ -180,7 +185,10 @@ export async function POST(request: Request) {
         convertedCandidateId: null,
         convertedAt: null,
         createdAt: now,
+        ...(replaces || fromInbox ? { fromPhone: true, phoneCallKey: replaces?.phoneCallKey ?? fromInbox?.key ?? null, feedbackPending: false } : {}),
     };
+    if (replaces) externalCalls.splice(externalCalls.indexOf(replaces), 1);
+    if (fromInbox && me.phoneSync) me.phoneSync.inbox = inbox.filter((i) => i !== fromInbox);
 
     // This call takes care of my earlier call-back reminders for this number that are due by now
     const today = istDay(now);

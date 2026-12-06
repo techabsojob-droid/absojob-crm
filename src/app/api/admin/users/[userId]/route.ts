@@ -107,6 +107,8 @@ export async function GET(
             passwordHash: undefined,
             mfaSecretEnc: undefined,
             mfaPendingSecretEnc: undefined,
+            mailPassEnc: undefined,
+            phoneSync: undefined,
             mfaEnabled: !!user.mfaEnabled,
             accountLocked: !!user.lockedUntil && Date.parse(user.lockedUntil) > Date.now(),
             employeeId: employeeCode,
