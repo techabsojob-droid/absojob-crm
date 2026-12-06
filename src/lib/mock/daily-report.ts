@@ -5,12 +5,12 @@
 
 import type { AuditLog, User } from "@/lib/types";
 import { stageLabel } from "@/lib/types";
-import { applications, attendance, auditLogs, callActivities, candidates, interviews, jobs, tasks } from "./data";
+import { applications, attendance, auditLogs, callActivities, candidates, clients, externalCalls, interviews, jobs, tasks } from "./data";
 import { countEvents, kpiEvents } from "./kpi";
 import { istNow } from "./ess";
 import { pausedMs, workedMs } from "@/lib/attendance-time";
 import { canAccessJob } from "./pipeline";
-import type { DailyAuto, DailyReportData, ReportItem } from "@/lib/daily-report";
+import type { CallDetail, DailyAuto, DailyReportData, ReportItem } from "@/lib/daily-report";
 import { reportDayLabel, reportParts } from "@/lib/daily-report";
 
 export const REPORT_ACTION = "DAILY_REPORT_SUBMITTED";
@@ -23,6 +23,26 @@ const jobTitle = (id: string | null | undefined) => jobs.find((j) => j.id === id
 const ROUND: Record<string, string> = { SCREENING_CALL: "Screening call", TECH_1: "Technical 1", TECH_2: "Technical 2", CLIENT_ROUND: "Client round", HR_ROUND: "HR round", FINAL: "Final round" };
 const words = (v: string) => v.replace(/_/g, " ").toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
 
+/** A call (database candidate or new number) with its details, for the report. */
+function callItem(c: (typeof callActivities)[number] | (typeof externalCalls)[number]): ReportItem {
+    const isNew = "personName" in c;
+    const cand = isNew ? undefined : candidates.find((x) => x.id === c.candidateId);
+    const job = c.jobId ? jobs.find((j) => j.id === c.jobId) : undefined;
+    const client = job ? clients.find((x) => x.id === job.clientId)?.companyName : undefined;
+    const raw = (c.callOutcome?.trim() || c.remarks || "").trim();
+    // Notes the phone wrote by itself mean the recruiter hasn't filled the call in yet
+    const notes = !raw ? null : c.fromPhone && raw.includes("(from phone)") ? (c.feedbackPending ? "Details not filled in yet" : null) : raw;
+    const call: CallDetail = {
+        time: time(c.calledAt), phone: isNew ? c.phone : cand?.phone ?? "", direction: c.callType === "INCOMING" ? "Incoming" : "Outgoing",
+        mins: c.durationMins ?? null, status: words(c.callStatus), interest: c.candidateInterest ? words(c.candidateInterest) : null,
+        job: job ? `${job.title}${client ? ` (${client})` : ""}` : null, notes, next: c.nextAction ? `${words(c.nextAction)}${c.followUpDate ? ` by ${c.followUpDate}` : ""}` : null,
+        kind: isNew ? "New number" : "Candidate", fromPhone: !!c.fromPhone,
+    };
+    const name = isNew ? c.personName : cand?.name ?? "Candidate";
+    const sub = [call.time, call.direction, call.mins ? `${call.mins} min` : null, call.status, call.interest, call.job, call.notes, call.next ? `Next: ${call.next}` : null].filter(Boolean).join(" · ");
+    return { text: `${name}${call.phone ? ` (${call.phone})` : ""}${isNew ? " [new number]" : ""}`, sub, call };
+}
+
 export function nextDay(day: string) {
     const d = new Date(`${day}T12:00:00Z`);
     d.setUTCDate(d.getUTCDate() + 1);
@@ -34,7 +54,8 @@ export function dailyAuto(u: User, day: string): DailyAuto {
     const rec = attendance.find((a) => a.userId === u.id && a.date === day && a.orgId === u.orgId);
     const kpi = countEvents(kpiEvents(u.orgId).filter((e) => e.recruiterId === u.id && e.day === day));
 
-    const calls = callActivities.filter((c) => c.orgId === u.orgId && c.recruiterId === u.id && dayOf(c.calledAt) === day)
+    // Every call that day: candidates in the database and new numbers (outside contacts)
+    const calls = [...callActivities, ...externalCalls].filter((c) => c.orgId === u.orgId && c.recruiterId === u.id && dayOf(c.calledAt) === day)
         .sort((a, b) => +new Date(a.calledAt) - +new Date(b.calledAt));
     const added = applications.filter((a) => a.orgId === u.orgId && a.recruiterId === u.id && dayOf(a.createdAt) === day);
     const submitted = candidates.filter((c) => c.orgId === u.orgId).flatMap((c) => (c.clientSubmissions ?? [])
@@ -51,10 +72,10 @@ export function dailyAuto(u: User, day: string): DailyAuto {
         .filter((h) => h.byId === u.id && dayOf(h.at) === day && h.channel !== "DOWNLOAD")
         .map((h) => ({ text: j.title, sub: `${h.applicationIds.length} candidate${h.applicationIds.length === 1 ? "" : "s"} · ${h.channel === "EMAIL" ? "email" : "WhatsApp"}${h.to ? ` to ${h.to}` : ""}` })));
     const tomorrow = nextDay(day);
-    const followUps = callActivities.filter((c) => c.orgId === u.orgId && c.recruiterId === u.id && c.followUpDate === tomorrow);
+    const followUps = [...callActivities, ...externalCalls].filter((c) => c.orgId === u.orgId && c.recruiterId === u.id && c.followUpDate === tomorrow);
 
     // Everything else the person did in the CRM that day (HR, finance, admin work...), from the audit log
-    const covered = new Set(["STAGE_MOVED", "CANDIDATE_REJECTED", "TRACKER_SENT", REPORT_ACTION, "MAIL_ACCOUNT_CONNECTED", "MAIL_ACCOUNT_REMOVED", "JOB_DATA_EXPORTED"]);
+    const covered = new Set(["STAGE_MOVED", "CANDIDATE_REJECTED", "TRACKER_SENT", REPORT_ACTION, "CANDIDATE_CALLED", "EXTERNAL_CALL_LOGGED", "PHONE_CALLS_SYNCED", "MAIL_ACCOUNT_CONNECTED", "MAIL_ACCOUNT_REMOVED", "JOB_DATA_EXPORTED"]);
     const activity = auditLogs
         .filter((l) => l.orgId === u.orgId && l.actorUserId === u.id && !covered.has(l.action) && !/LOGIN|LOGOUT|SESSION|PASSWORD|MFA/.test(l.action) && dayOf(l.createdAt) === day)
         .slice(0, 150).reverse()
@@ -83,11 +104,13 @@ export function dailyAuto(u: User, day: string): DailyAuto {
                 const m = /([A-Z_]+) → ([A-Z_]+)/.exec(l.detail);
                 return { text: app ? candName(app.candidateId) : l.detail.split(":")[0], sub: m ? `${stageLabel(m[1])} → ${stageLabel(m[2])}` : l.action === "CANDIDATE_REJECTED" ? "Rejected" : "" };
             }),
-            calls: calls.map((c) => ({ text: candName(c.candidateId), sub: `${time(c.calledAt)} · ${c.callOutcome?.trim() || words(c.callStatus)}` })),
+            calls: calls.map(callItem),
             tasks: done.map((t) => ({ text: t.title, sub: t.key ?? "" })),
             trackers,
             activity,
-            followUps: [...new Map(followUps.map((c) => [c.candidateId, { text: candName(c.candidateId), sub: jobTitle(c.jobId) } as ReportItem])).values()],
+            followUps: [...new Map(followUps.map((c) => "personName" in c
+                ? [`tel:${c.phone}`, { text: `${c.personName} (${c.phone})`, sub: jobTitle(c.jobId) || "New number" } as ReportItem]
+                : [c.candidateId, { text: candName(c.candidateId), sub: jobTitle(c.jobId) } as ReportItem])).values()],
         },
     };
 }
@@ -126,7 +149,21 @@ export function reportHtml(name: string, r: DailyReportData): string {
     if (p.numbers.length) parts.push(h("Numbers") + `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:13px">${p.numbers.map(([k, v]) => `<tr><td style="border:1px solid #e5e7eb;padding:5px 10px">${esc(k)}</td><td style="border:1px solid #e5e7eb;padding:5px 10px;font-weight:bold;text-align:right">${v}</td></tr>`).join("")}</table>`);
     if (p.jobs.length) parts.push(h("Openings worked on") + ul(p.jobs.map(esc)));
     if (p.areas.length) parts.push(h(p.profile.recruitment ? "Sourced from" : "Worked on") + `<p style="margin:0">${esc(p.areas.join(", "))}</p>`);
-    for (const l of p.lists) parts.push(h(`${l.label} (${l.items.length})`) + ul(l.items.slice(0, 60).map((i) => `${esc(i.text)}${i.sub ? ` <span style="color:#6b7280">– ${esc(i.sub)}</span>` : ""}`)));
+    const td = (v: string, extra = "") => `<td style="border:1px solid #e5e7eb;padding:5px 8px;vertical-align:top${extra}">${v}</td>`;
+    for (const l of p.lists) {
+        if (l.items.some((i) => i.call)) {
+            // Calls as a table: who, when, how long, result, job, notes
+            const head = ["Time", "Called", "Call", "Result", "Job", "Notes / next step"].map((t) => `<th style="border:1px solid #e5e7eb;padding:5px 8px;background:#1e2a4a;color:#fff;text-align:left;font-size:12px">${t}</th>`).join("");
+            const rows = l.items.slice(0, 100).map((i) => {
+                const c = i.call;
+                if (!c) return `<tr>${td(esc(i.text), ";") }</tr>`;
+                return `<tr>${td(esc(c.time), ";white-space:nowrap")}${td(`<b>${esc(i.text.replace(/ \(.*$/, ""))}</b><br><span style="color:#6b7280">${esc(c.phone)}${c.kind === "New number" ? " · new number" : ""}</span>`)}${td(`${c.direction}${c.mins ? ` · ${c.mins} min` : ""}`, ";white-space:nowrap")}${td(`${esc(c.status)}${c.interest ? `<br>${esc(c.interest)}` : ""}`, ";white-space:nowrap")}${td(esc(c.job ?? "—"))}${td(`${esc(c.notes ?? "—")}${c.next ? `<br><b>Next:</b> ${esc(c.next)}` : ""}`)}</tr>`;
+            }).join("");
+            parts.push(h(`${l.label} (${l.items.length})`) + `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:12px;width:100%">${`<tr>${head}</tr>`}${rows}</table>`);
+            continue;
+        }
+        parts.push(h(`${l.label} (${l.items.length})`) + ul(l.items.slice(0, 60).map((i) => `${esc(i.text)}${i.sub ? ` <span style="color:#6b7280">– ${esc(i.sub)}</span>` : ""}`)));
+    }
     if (p.blockers.length) parts.push(h("Challenges") + ul(p.blockers.map(esc)));
     if (p.plan.length) parts.push(h("Plan for tomorrow") + ul(p.plan.map(esc)));
     if (p.remarks) parts.push(h("Remarks") + `<p style="margin:0">${esc(p.remarks).replace(/\n/g, "<br>")}</p>`);

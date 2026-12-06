@@ -6,7 +6,13 @@
 
 import type { UserRole } from "@/lib/types";
 
-export interface ReportItem { text: string; sub?: string }
+export interface ReportItem { text: string; sub?: string; call?: CallDetail }
+/** One call in the report: who, when, how long and what came of it. */
+export interface CallDetail {
+    time: string; phone: string; direction: "Incoming" | "Outgoing"; mins: number | null;
+    status: string; interest: string | null; job: string | null; notes: string | null; next: string | null;
+    kind: "Candidate" | "New number"; fromPhone: boolean;
+}
 
 export interface DailyAuto {
     day: string;

@@ -13,7 +13,7 @@ import { btn, inputCls } from "@/components/finance/kit";
 import { api } from "@/lib/api";
 import {
     AUTO_LISTS, STAT_TILES, emptyManual, reportText, showsRecruitment, PROFILES,
-    type AutoListKey, type DailyAuto, type DailyManual, type DailyReportData, type ReportProfile,
+    type AutoListKey, type DailyAuto, type DailyManual, type DailyReportData, type ReportItem, type ReportProfile,
 } from "@/lib/daily-report";
 
 interface ReportResponse {
@@ -276,7 +276,8 @@ function ReportForm({ data, onSaved }: { data: ReportResponse; onSaved: () => vo
 // ─── What the CRM filled in ─────────────────────────────────
 
 function AutoSection({ auto, profile, hidden, onToggle }: { auto: DailyAuto; profile: ReportProfile; hidden?: AutoListKey[]; onToggle?: (k: AutoListKey) => void }) {
-    const [open, setOpen] = useState<AutoListKey | null>(null);
+    // Calls open by default: who was called and what came of it
+    const [open, setOpen] = useState<AutoListKey | null>(() => (auto.lists.calls?.length ? "calls" : null));
     const a = auto.attendance;
     const rec = showsRecruitment(profile, auto);
     const tiles = STAT_TILES.filter((t) => rec || !t.recruitment);
@@ -309,17 +310,48 @@ function AutoSection({ auto, profile, hidden, onToggle }: { auto: DailyAuto; pro
                                         {items.length > 0 && <ChevronDown size={15} className={`text-neutral-400 transition-transform ${open === l.key ? "rotate-180" : ""}`} />}
                                     </button>
                                 </div>
-                                {open === l.key && (
+                                {open === l.key && (items.some((i) => i.call) ? <CallsTable items={items} /> : (
                                     <ul className="px-10 pb-2.5 space-y-1 text-[13px] text-neutral-700">
                                         {items.map((i, n) => <li key={n}>{i.text}{i.sub && <span className="text-neutral-500"> – {i.sub}</span>}</li>)}
                                     </ul>
-                                )}
+                                ))}
                             </li>
                         );
                     })}
                 </ul>
             </div>
         </SectionCard>
+    );
+}
+
+/** The day's calls: who, when, how long, and what came of it. */
+function CallsTable({ items }: { items: ReportItem[] }) {
+    return (
+        <div className="px-3 pb-3 overflow-x-auto">
+            <table className="w-full text-[12px]">
+                <thead><tr className="text-left text-[10px] uppercase tracking-wide text-neutral-500 border-b border-neutral-200">
+                    <th className="py-1.5 pr-3">Time</th><th className="py-1.5 pr-3">Called</th><th className="py-1.5 pr-3">Call</th><th className="py-1.5 pr-3">Result</th><th className="py-1.5 pr-3">Job</th><th className="py-1.5">Notes / next step</th>
+                </tr></thead>
+                <tbody>
+                    {items.map((i, n) => {
+                        const c = i.call;
+                        if (!c) return <tr key={n}><td colSpan={6} className="py-1.5">{i.text}{i.sub ? ` – ${i.sub}` : ""}</td></tr>;
+                        const name = i.text.replace(/ \(.*$/, "");
+                        return (
+                            <tr key={n} className="border-b border-neutral-100 last:border-0 align-top">
+                                <td className="py-1.5 pr-3 whitespace-nowrap text-neutral-600">{c.time}</td>
+                                <td className="py-1.5 pr-3"><span className="font-medium text-neutral-900">{name}</span>
+                                    <span className="block text-neutral-500">{c.phone}{c.kind === "New number" && <span className="ml-1 text-amber-700">· new number</span>}</span></td>
+                                <td className="py-1.5 pr-3 whitespace-nowrap text-neutral-600">{c.direction}{c.mins ? ` · ${c.mins} min` : ""}{c.fromPhone && <span className="block text-[10px] text-neutral-400">from phone</span>}</td>
+                                <td className="py-1.5 pr-3 whitespace-nowrap"><span className={c.status === "Connected" ? "text-emerald-700" : "text-neutral-600"}>{c.status}</span>{c.interest && <span className="block text-neutral-600">{c.interest}</span>}</td>
+                                <td className="py-1.5 pr-3 text-neutral-600 max-w-[180px]">{c.job ?? "—"}</td>
+                                <td className="py-1.5 text-neutral-700 max-w-[260px]">{c.notes ?? "—"}{c.next && <span className="block text-navy font-medium">Next: {c.next}</span>}</td>
+                            </tr>
+                        );
+                    })}
+                </tbody>
+            </table>
+        </div>
     );
 }
 

@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { nextTaskKey } from "@/lib/tasks";
 import { requireRole } from "@/lib/mock/server";
-import { applications, callActivities, candidates, clients, jobs, tasks, users, addAudit, nextIds } from "@/lib/mock/data";
+import { applications, callActivities, candidates, clients, externalCalls, jobs, tasks, users, addAudit, nextIds } from "@/lib/mock/data";
 import { bad, body } from "@/lib/mock/fin/http";
 import { canAccessJobId, canWorkOnApplication, isRecruitmentManager, teamPickList, teamScopeIds } from "@/lib/mock/pipeline";
 import { csvDownload } from "@/lib/csv";
-import type { CallActivity } from "@/lib/types";
+import type { CallActivity, ExternalCallLog } from "@/lib/types";
 import { CALL_INTERESTS, CALL_PURPOSES, CALL_STATUSES, istDay, parseCall, pick, statusFilter } from "@/lib/calls";
 
 const STATUSES = CALL_STATUSES;
@@ -22,6 +22,20 @@ function enrich(c: CallActivity) {
         candidatePhone: cand?.phone ?? null,
         jobTitle: job?.title ?? null,
         clientName: job ? clients.find((cl) => cl.id === job.clientId)?.companyName ?? null : null,
+    };
+}
+
+/** An outside-contact call in the shape of a candidate call, for the shared log. */
+function enrichOutside(c: ExternalCallLog) {
+    const job = c.jobId ? jobs.find((j) => j.id === c.jobId) : undefined;
+    const converted = c.convertedCandidateId ? candidates.find((x) => x.id === c.convertedCandidateId) : undefined;
+    return {
+        ...c, kind: "outside" as const,
+        candidateId: c.convertedCandidateId ?? "", candidateName: c.personName, candidatePhone: c.phone, applicationId: null,
+        recruiterName: users.find((u) => u.id === c.recruiterId)?.name ?? "—",
+        jobTitle: job?.title ?? null,
+        clientName: job ? clients.find((cl) => cl.id === job.clientId)?.companyName ?? null : null,
+        convertedCandidateName: converted?.name ?? null,
     };
 }
 
@@ -77,16 +91,19 @@ export async function GET(request: Request) {
     const search = (q.get("q") ?? "").trim().toLowerCase();
     const searchDigits = search.replace(/\D/g, "");
 
-    const rows = callActivities
-        .filter((c) => c.orgId === me.orgId)
-        .filter((c) => (team ? inTeam(c.recruiterId) : c.recruiterId === me.id))
-        .filter((c) => !recruiterId || c.recruiterId === recruiterId)
-        .filter((c) => !from || istDay(c.calledAt) >= from)
-        .filter((c) => !to || istDay(c.calledAt) <= to)
-        .filter((c) => !status || status(c.callStatus))
-        .filter((c) => !interest || c.candidateInterest === interest)
-        .filter((c) => !purpose || c.purpose === purpose)
-        .map(enrich)
+    // Candidates in the database and new numbers (outside contacts) in one log
+    const keep = (c: CallActivity | ExternalCallLog) => c.orgId === me.orgId
+        && (team ? inTeam(c.recruiterId) : c.recruiterId === me.id)
+        && (!recruiterId || c.recruiterId === recruiterId)
+        && (!from || istDay(c.calledAt) >= from)
+        && (!to || istDay(c.calledAt) <= to)
+        && (!status || status(c.callStatus))
+        && (!interest || c.candidateInterest === interest)
+        && (!purpose || c.purpose === purpose);
+    const rows = [
+        ...callActivities.filter(keep).map((c) => ({ ...enrich(c), kind: "candidate" as const })),
+        ...externalCalls.filter(keep).map(enrichOutside),
+    ]
         .filter((c) => !search
             || c.candidateName.toLowerCase().includes(search)
             || (searchDigits.length >= 4 && (c.candidatePhone ?? "").replace(/\D/g, "").includes(searchDigits))
@@ -97,7 +114,7 @@ export async function GET(request: Request) {
     if (q.get("format") === "csv") {
         return csvDownload(rows.map((c) => ({
             "Call date & time": new Date(c.calledAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }),
-            Candidate: c.candidateName, Phone: c.candidatePhone ?? "", Job: c.jobTitle ?? "", Client: c.clientName ?? "",
+            "In database": c.kind === "outside" ? "No (new number)" : "Yes", Candidate: c.candidateName, Phone: c.candidatePhone ?? "", Job: c.jobTitle ?? "", Client: c.clientName ?? "",
             Recruiter: c.recruiterName, Type: label(c.callType), Status: label(c.callStatus), Purpose: label(c.purpose),
             "Duration (min)": c.durationMins ?? "", Interest: label(c.candidateInterest),
             Communication: label(c.communicationRating), Technical: label(c.technicalRating), Attitude: label(c.attitudeRating), Overall: label(c.overallRating),
@@ -123,7 +140,7 @@ export async function GET(request: Request) {
         totalTalkMins: talk.reduce((s, m) => s + m, 0),
         interested: connected.filter((c) => c.candidateInterest === "INTERESTED").length,
         notInterested: connected.filter((c) => c.candidateInterest === "NOT_INTERESTED").length,
-        uniqueCandidates: new Set(rows.map((c) => c.candidateId)).size,
+        uniqueCandidates: new Set(rows.map((c) => c.candidateId || `tel:${(c.candidatePhone ?? "").replace(/\D/g, "").slice(-10)}`)).size,
         followUpsOpen: followUpsOpen.length,
         followUpsOverdue: followUpsOpen.filter((t) => t.dueDate && t.dueDate < todayIst).length,
         byStatus: STATUSES.map((s) => ({ status: s, count: rows.filter((c) => c.callStatus === s).length })).filter((x) => x.count),

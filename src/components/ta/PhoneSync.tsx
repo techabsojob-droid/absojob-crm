@@ -5,11 +5,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, PhoneIncoming, PhoneMissed, PhoneOutgoing, Settings2, Smartphone, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ModalShell, SectionCard } from "@/components/shared/ui";
-import { inputCls } from "@/components/finance/kit";
 import { api } from "@/lib/api";
 
 export interface QueueItem { kind: "candidate" | "outside"; id: string; personId: string | null; name: string; phone: string; job: string | null; calledAt: string; durationMins: number | null; callType: string }
-interface InboxItem {
+export interface InboxItem {
     id: string; phone: string; contactName: string | null; calledAt: string; durationSecs: number;
     direction: "INCOMING" | "OUTGOING" | "MISSED" | "REJECTED"; match: { kind: "CLIENT"; id: string; label: string } | null;
 }
@@ -35,29 +34,12 @@ const DIR = {
     REJECTED: { icon: PhoneMissed, label: "Declined", cls: "text-neutral-500" },
 } as const;
 
-// One tap = the result. Green / grey / red like the full call form.
-const TALKED = [
-    { id: "INTERESTED", label: "Interested", cls: "border-emerald-300 text-emerald-800 hover:bg-emerald-50" },
-    { id: "MAYBE", label: "Maybe", cls: "border-neutral-300 text-neutral-700 hover:bg-neutral-50" },
-    { id: "NOT_INTERESTED", label: "Not interested", cls: "border-red-200 text-red-700 hover:bg-red-50" },
-    { id: "CALL_BACK", label: "Call back tomorrow", cls: "border-neutral-300 text-neutral-700 hover:bg-neutral-50" },
-    { id: "WRONG_NUMBER", label: "Wrong number", cls: "border-neutral-300 text-neutral-500 hover:bg-neutral-50" },
-] as const;
-const NOT_TALKED = [
-    { id: "NOT_ANSWERED", label: "No answer", cls: "border-neutral-300 text-neutral-700 hover:bg-neutral-50" },
-    { id: "CALL_BACK", label: "Call back tomorrow", cls: "border-neutral-300 text-neutral-700 hover:bg-neutral-50" },
-    { id: "WRONG_NUMBER", label: "Wrong number", cls: "border-neutral-300 text-neutral-500 hover:bg-neutral-50" },
-] as const;
-const SOURCES = [["NAUKRI", "Naukri"], ["LINKEDIN", "LinkedIn"], ["INDEED", "Indeed"], ["APNA", "Apna"], ["REFERENCE", "Reference"], ["EXCEL_SHEET", "Sheet"], ["OTHER", "Other"]] as const;
-const SRC_KEY = "absojob-phone-last-source";
-const chip = (on: boolean) => `h-7 px-2.5 rounded-full text-xs border ${on ? "bg-navy text-white border-navy" : "bg-white text-neutral-700 border-neutral-300 hover:border-neutral-400"}`;
-
 /**
  * Calls page, top: calls from the recruiter's Android phone that need a word. People the CRM knows were
  * logged by themselves and need one tap for the result; new numbers need a name, where the number came
  * from and the result. The full call form stays available ("More").
  */
-export default function PhoneSync({ onOpenFull }: { onOpenFull: (q: QueueItem) => void }) {
+export default function PhoneSync({ onFillKnown, onFillNew }: { onFillKnown: (q: QueueItem) => void; onFillNew: (i: InboxItem) => void }) {
     const qc = useQueryClient();
     const { data } = useQuery<PhoneData>({ queryKey: ["ta-phone"], queryFn: () => api("/api/ta/phone"), refetchInterval: 30_000 });
     const [connect, setConnect] = useState(false);
@@ -72,7 +54,6 @@ export default function PhoneSync({ onOpenFull }: { onOpenFull: (q: QueueItem) =
         onSuccess: (r, v) => {
             refresh();
             if (v.action === "wipe") toast.success(`Deleted: ${r.calls ?? 0} calls and ${r.review ?? 0} numbers from your phone. Only new calls will come from now on.`, { duration: 8000 });
-            else if (v.action === "quick" || v.action === "new") toast.success("Saved");
         },
         onError: (e: Error) => toast.error(e.message),
     });
@@ -112,7 +93,7 @@ export default function PhoneSync({ onOpenFull }: { onOpenFull: (q: QueueItem) =
     return (
         <SectionCard
             title={total ? `Calls to update · ${total}` : "Calls from your phone"}
-            subtitle={total ? "One tap each. Candidates are already matched from the CRM; for new numbers add the name too." : "All done. New calls appear here by themselves after each call."}
+            subtitle={total ? "Calls made from your phone. Candidates are matched from the CRM by number; press Fill details and add what happened." : "All done. New calls appear here by themselves after each call."}
             action={
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                     {data.devices.map((d) => (
@@ -127,8 +108,8 @@ export default function PhoneSync({ onOpenFull }: { onOpenFull: (q: QueueItem) =
             {rows.length > 0 && (
                 <ul className="divide-y divide-neutral-100">
                     {shown.map((r) => r.t === "known"
-                        ? <KnownRow key={r.q.id} q={r.q} busy={busy} onTap={(result, note) => post.mutate({ action: "quick", kind: r.q.kind, id: r.q.id, result, note })} onMore={() => onOpenFull(r.q)} />
-                        : <NewRow key={r.i.id} i={r.i} busy={busy} onSave={(v) => post.mutate({ action: "new", inboxId: r.i.id, ...v })} onIgnore={(personal) => post.mutate({ action: "ignore", ...(personal ? { phone: r.i.phone } : { id: r.i.id }) })} />)}
+                        ? <KnownRow key={r.q.id} q={r.q} onFill={() => onFillKnown(r.q)} />
+                        : <NewRow key={r.i.id} i={r.i} busy={busy} onFill={() => onFillNew(r.i)} onIgnore={(personal) => post.mutate({ action: "ignore", ...(personal ? { phone: r.i.phone } : { id: r.i.id }) })} />)}
                 </ul>
             )}
             {rows.length > 8 && <button type="button" onClick={() => setShowAll(!showAll)} className="mt-2 text-xs font-medium text-navy">{showAll ? "Show fewer" : `Show all ${rows.length}`}</button>}
@@ -164,69 +145,37 @@ export default function PhoneSync({ onOpenFull }: { onOpenFull: (q: QueueItem) =
     );
 }
 
-function NoteBox({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-    return <input value={value} onChange={(e) => onChange(e.target.value)} maxLength={1000} placeholder="Note (optional): e.g. wants 12 LPA, 30 days notice" className={`${inputCls} !h-8 !text-xs`} />;
-}
-
-/** A call with someone the CRM knows: tap what happened. */
-function KnownRow({ q, busy, onTap, onMore }: { q: QueueItem; busy: boolean; onTap: (result: string, note: string) => void; onMore: () => void }) {
-    const [note, setNote] = useState("");
+/** A call with someone the CRM knows (logged by itself): open the log form to fill it in. */
+function KnownRow({ q, onFill }: { q: QueueItem; onFill: () => void }) {
     const d = q.callType === "INCOMING" ? DIR.INCOMING : DIR.OUTGOING;
     return (
-        <li className="py-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                    <d.icon size={14} className={`${d.cls} shrink-0`} aria-label={d.label} />
-                    <p className="min-w-0"><span className="font-semibold text-neutral-900">{q.name}</span>
-                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">{q.kind === "candidate" ? "In database" : "Outside contact"}</span>
-                        <span className="block text-neutral-500">{when(q.calledAt)}{q.durationMins ? ` · ${q.durationMins} min` : ""}{q.job ? ` · ${q.job}` : ""}</span></p>
-                </div>
-                <button type="button" onClick={onMore} className="text-navy hover:underline">Full form</button>
+        <li className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+                <d.icon size={14} className={`${d.cls} shrink-0`} aria-label={d.label} />
+                <p className="min-w-0"><span className="font-semibold text-neutral-900">{q.name}</span>
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">{q.kind === "candidate" ? "In database" : "Called before"}</span>
+                    <span className="block text-neutral-500">{q.phone} · {d.label} · {when(q.calledAt)}{q.durationMins ? ` · ${q.durationMins} min` : ""}{q.job ? ` · ${q.job}` : ""}</span></p>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-                {TALKED.map((t) => <button key={t.id} type="button" disabled={busy} onClick={() => onTap(t.id, note.trim())} className={`h-8 px-3 rounded-md border text-xs font-medium bg-white disabled:opacity-50 ${t.cls}`}>{t.label}</button>)}
-            </div>
-            <NoteBox value={note} onChange={setNote} />
+            <button type="button" onClick={onFill} className="h-8 px-3 rounded-md bg-primary text-white font-medium">Fill details</button>
         </li>
     );
 }
 
-/** A new number: name (from the phone if saved), where it came from, what happened. */
-function NewRow({ i, busy, onSave, onIgnore }: { i: InboxItem; busy: boolean; onSave: (v: { name: string; source: string; result: string; note: string }) => void; onIgnore: (personal: boolean) => void }) {
-    const [name, setName] = useState(i.match ? "" : i.contactName ?? "");
-    const [source, setSource] = useState<string>(() => { try { return localStorage.getItem(SRC_KEY) || "NAUKRI"; } catch { return "NAUKRI"; } });
-    const [note, setNote] = useState("");
-    const talked = i.durationSecs > 0;
+/** A new number: open the log form with the number (and the name saved on the phone) filled in. */
+function NewRow({ i, busy, onFill, onIgnore }: { i: InboxItem; busy: boolean; onFill: () => void; onIgnore: (personal: boolean) => void }) {
     const d = DIR[i.direction];
-    const save = (result: string) => {
-        if (!name.trim()) { toast.error("Type the person's name first"); return; }
-        try { localStorage.setItem(SRC_KEY, source); } catch { /* ignore */ }
-        onSave({ name: name.trim(), source, result, note: note.trim() });
-    };
     return (
-        <li className="py-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2.5 min-w-0">
-                    <d.icon size={14} className={`${d.cls} shrink-0`} aria-label={d.label} />
-                    <p className="min-w-0"><span className="font-semibold text-neutral-900">{i.phone}</span>
-                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-semibold">{i.match ? `Client: ${i.match.label}` : "New number"}</span>
-                        <span className="block text-neutral-500">{d.label} · {when(i.calledAt)}{talked ? ` · ${Math.floor(i.durationSecs / 60)}m ${i.durationSecs % 60}s` : ""}</span></p>
-                </div>
-                <div className="flex items-center gap-3">
-                    <button type="button" disabled={busy} onClick={() => onIgnore(false)} className="text-neutral-500 hover:text-neutral-800">Skip</button>
-                    <button type="button" disabled={busy} onClick={() => onIgnore(true)} title="Hide every call with this number" className="text-neutral-500 hover:text-neutral-800">Personal</button>
-                </div>
+        <li className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+                <d.icon size={14} className={`${d.cls} shrink-0`} aria-label={d.label} />
+                <p className="min-w-0"><span className="font-semibold text-neutral-900">{i.contactName && !i.match ? i.contactName : i.phone}</span>
+                    <span className="ml-1.5 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[10px] font-semibold">{i.match ? `Client: ${i.match.label}` : "New number"}</span>
+                    <span className="block text-neutral-500">{i.contactName && !i.match ? `${i.phone} · ` : ""}{d.label} · {when(i.calledAt)}{i.durationSecs ? ` · ${Math.floor(i.durationSecs / 60)}m ${i.durationSecs % 60}s` : ""}</span></p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-[220px_1fr] gap-2 items-center">
-                <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} placeholder="Name *" aria-label={`Name for ${i.phone}`} className={`${inputCls} !h-8 !text-xs ${name.trim() ? "" : "!border-amber-400"}`} />
-                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Where is the number from?">
-                    {SOURCES.map(([k, l]) => <button key={k} type="button" role="radio" aria-checked={source === k} onClick={() => setSource(k)} className={chip(source === k)}>{l}</button>)}
-                </div>
+            <div className="flex items-center gap-2">
+                <button type="button" disabled={busy} onClick={() => onIgnore(true)} title="Not a work call: hide every call with this number" className="h-8 px-2.5 rounded-md border border-neutral-200 text-neutral-600 hover:bg-neutral-50">Personal</button>
+                <button type="button" onClick={onFill} className="h-8 px-3 rounded-md bg-primary text-white font-medium">Fill details</button>
             </div>
-            <div className="flex flex-wrap gap-1.5">
-                {(talked ? TALKED : NOT_TALKED).map((t) => <button key={t.id} type="button" disabled={busy} onClick={() => save(t.id)} className={`h-8 px-3 rounded-md border text-xs font-medium bg-white disabled:opacity-50 ${t.cls}`}>{t.label}</button>)}
-            </div>
-            {talked && <NoteBox value={note} onChange={setNote} />}
         </li>
     );
 }

@@ -251,36 +251,3 @@ export function phoneQueue(u: User) {
     ];
     return known.sort((a, b) => b.calledAt.localeCompare(a.calledAt));
 }
-
-export const QUICK_RESULTS = ["INTERESTED", "MAYBE", "NOT_INTERESTED", "CALL_BACK", "WRONG_NUMBER", "NOT_ANSWERED"] as const;
-export type QuickResult = (typeof QUICK_RESULTS)[number];
-const RESULT_NOTE: Record<QuickResult, string> = {
-    INTERESTED: "Interested", MAYBE: "Maybe interested", NOT_INTERESTED: "Not interested",
-    CALL_BACK: "Asked to call back", WRONG_NUMBER: "Wrong number", NOT_ANSWERED: "No answer",
-};
-
-/** One tap on a call from the phone: what happened, plus an optional note. Fills the call in place. */
-export function applyQuickResult(
-    u: User,
-    call: { candidateId?: string; callStatus: CallStatus; candidateInterest?: CallActivity["candidateInterest"]; remarks: string; nextAction?: CallActivity["nextAction"]; followUpDate?: string | null; followUpTaskId?: string | null; feedbackPending?: boolean; durationMins?: number | null },
-    result: QuickResult, note: string | null, task: { title: string; relatedType: "CANDIDATE" | null; relatedId: string },
-) {
-    const nowIso = new Date().toISOString();
-    const interest = result === "INTERESTED" || result === "MAYBE" || result === "NOT_INTERESTED" ? result : null;
-    call.callStatus = interest ? "CONNECTED" : result === "CALL_BACK" ? "CALL_BACK" : result === "WRONG_NUMBER" ? "WRONG_NUMBER" : "NOT_ANSWERED";
-    call.candidateInterest = interest;
-    call.remarks = note || RESULT_NOTE[result];
-    call.feedbackPending = false;
-    if (result === "CALL_BACK" && !call.followUpTaskId) {
-        const tomorrow = istDay(new Date(Date.now() + 86400000).toISOString());
-        call.nextAction = "CALL_BACK";
-        call.followUpDate = tomorrow;
-        call.followUpTaskId = nextIds.task();
-        tasks.push({
-            id: call.followUpTaskId, orgId: u.orgId, key: nextTaskKey(tasks, u.orgId), type: "FOLLOW_UP", status: "TODO",
-            labels: ["call"], watcherIds: [], relatedType: task.relatedType, relatedId: task.relatedId,
-            assignedToId: u.id, createdById: u.id, title: task.title, description: call.remarks.slice(0, 500),
-            dueDate: tomorrow, priority: "HIGH", linkedApplicationId: null, completed: false, completedAt: null, createdAt: nowIso,
-        });
-    }
-}
