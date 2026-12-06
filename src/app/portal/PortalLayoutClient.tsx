@@ -6,7 +6,7 @@ import AppShell from "@/components/shared/AppShell";
 import {
     LayoutDashboard, UserPlus, Wallet, CalendarCheck, CalendarOff, CheckSquare, User, FileText, TrendingUp, Laptop,
     GraduationCap, CalendarClock, ClipboardList, Receipt, Briefcase, PartyPopper, Landmark, Users, Contact,
-    Megaphone, BookOpen, HeartHandshake, Rocket,
+    Megaphone, BookOpen, HeartHandshake, Rocket, ClipboardCheck,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
@@ -44,6 +44,7 @@ const STAFF_GROUPS = (isManager: boolean, onboarding: boolean): NavGroup[] => [
         items: [
             ...(isManager ? [{ label: "My Team", icon: Users, href: "/portal/team" }] : []),
             { label: "Tasks", icon: CheckSquare, href: "/portal/tasks" },
+            { label: "Daily Report", icon: ClipboardCheck, href: "/portal/daily-report" },
             { label: "Performance & Goals", icon: TrendingUp, href: "/portal/performance" },
             { label: "Training", icon: GraduationCap, href: "/portal/training" },
             { label: "Interview Panel", icon: CalendarClock, href: "/portal/interviews" },

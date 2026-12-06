@@ -7,6 +7,7 @@ import { sendEmail } from "@/lib/mock/finance";
 import { canWorkOnApplication } from "@/lib/mock/pipeline";
 import { esc } from "@/lib/mock/recruiter";
 import type { CandidateCommunicationLog } from "@/lib/types";
+import { personalSender } from "@/lib/mailer";
 
 const OUTCOMES: CandidateCommunicationLog["outcome"][] = ["Connected", "No Answer", "Interested", "Not Interested", "Call Back", "Interview Confirmed", "Documents Pending", "Salary Discussion", "Offer Discussion"];
 const CHANNELS = ["EMAIL", "WHATSAPP", "SMS", "PHONE", "MEETING"] as const;
@@ -52,6 +53,7 @@ export async function POST(request: Request) {
     if (outgoing && b.channel === "EMAIL") {
         if (!cand.email) return bad("Candidate has no email address");
         const mail = sendEmail(me.orgId, me, {
+            sendAs: personalSender(me),
             to: [cand.email], subject, replyTo: me.email, relatedType: "Candidate", relatedId: cand.id,
             html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6">${esc(message).replace(/\n/g, "<br>")}</div>`,
         });

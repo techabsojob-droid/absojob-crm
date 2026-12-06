@@ -15,7 +15,7 @@ import {
     CheckCircle2, FileSpreadsheet, FileEdit, PieChart,
     ScrollText, Receipt, Percent, Target, Flag, RefreshCw,
     MessageSquare, HeartHandshake, ExternalLink, Zap, BookOpen,
-    SlidersHorizontal, KeyRound, UserCheck, X, LucideIcon
+    SlidersHorizontal, KeyRound, UserCheck, X, ClipboardCheck, LucideIcon
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import WorkspaceSwitcher from "./WorkspaceSwitcher";
@@ -72,6 +72,13 @@ const HRMIS_SECTIONS: HrmisNavSection[] = [
                 badgeKey: "tasks",
                 badgeTone: "blue",
                 roles: ["SUPER_ADMIN", "HR_ADMIN", "TA_MANAGER", "TA_RECRUITER", "EMPLOYEE", "AGENT"],
+            },
+            {
+                id: "main-daily-report",
+                label: "Daily Report",
+                icon: ClipboardCheck,
+                href: "/hr/daily-report",
+                roles: ["SUPER_ADMIN", "HR_ADMIN"],
             },
             {
                 id: "main-notifications",

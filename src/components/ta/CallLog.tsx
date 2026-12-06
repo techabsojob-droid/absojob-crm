@@ -21,6 +21,7 @@ export interface Call {
     followUpDate: string | null; currentCtcLpa: number | null; expectedCtcLpa: number | null; noticePeriodDays: number | null;
     offerInHand?: boolean | null; offerInHandCtcLpa?: number | null; willingToRelocate?: string | null;
     currentLocation?: string | null; interviewAvailability?: string | null; recordingUrl?: string | null;
+    fromPhone?: boolean; feedbackPending?: boolean; recruiterId?: string;
 }
 export interface CallAppOption { id: string; jobTitle: string; clientName?: string | null; stage: string }
 export interface CallCandidateDefaults { currentCtcLpa?: number; expectedCtcLpa?: number; noticePeriodDays?: number; location?: string }
@@ -85,6 +86,13 @@ const blank = (d: CallCandidateDefaults = {}, purpose = "INITIAL_SCREENING") => 
     noticePeriodDays: d.noticePeriodDays != null ? String(d.noticePeriodDays) : "",
 });
 type FormState = ReturnType<typeof blank>;
+export interface CallPrefill { calledAt?: string; durationMins?: string; callType?: string; callStatus?: string }
+/** A known call (ISO time, minutes) as form values. */
+export function callPrefillFrom(c: { calledAt: string; durationMins?: number | null; callType?: string; callStatus?: string }): CallPrefill {
+    const d = new Date(c.calledAt);
+    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    return { calledAt: d.toISOString().slice(0, 16), durationMins: c.durationMins ? String(c.durationMins) : "", callType: c.callType ?? "OUTGOING", callStatus: c.callStatus ?? "" };
+}
 const lbl = "block text-[12px] font-medium text-neutral-600 space-y-1";
 const q = "text-[13px] font-semibold text-neutral-800";
 
@@ -169,14 +177,16 @@ function WhenPicker({ value, onChange, allowNone, required }: { value: string; o
  * Database calls pass candidateId + applications; outside-data calls pass endpoint, the person's details
  * in `extra` and render their own fields as `children` at the top.
  */
-export function CallForm({ candidateId, applications = [], defaultApplicationId, defaults, onDone, endpoint = "/api/ta/calls", extra, children, hideJob }: {
+export function CallForm({ candidateId, applications = [], defaultApplicationId, defaults, onDone, endpoint = "/api/ta/calls", extra, children, hideJob, callPrefill }: {
     candidateId?: string; applications?: CallAppOption[]; defaultApplicationId?: string; defaults?: CallCandidateDefaults; onDone?: () => void;
     endpoint?: string; extra?: Record<string, unknown>; children?: React.ReactNode; hideJob?: boolean;
+    /** The call itself, already known (e.g. from the phone's call log): time, length, direction, what happened */
+    callPrefill?: CallPrefill;
 }) {
     const openApps = applications.filter((a) => !["REJECTED", "JOINED", "BACKED_OUT", "NOT_INTERESTED", "WITHDRAWN"].includes(a.stage));
     const [appId, setAppId] = useState(defaultApplicationId ?? openApps[0]?.id ?? "");
     const stageOf = (id: string) => applications.find((a) => a.id === id)?.stage;
-    const [f, setF] = useState<FormState>(() => blank(defaults, purposeFor(stageOf(appId))));
+    const [f, setF] = useState<FormState>(() => ({ ...blank(defaults, purposeFor(stageOf(appId))), ...callPrefill }));
     const [more, setMore] = useState(false);
     const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setF({ ...f, [k]: e.target.value });
     const setV = (k: keyof FormState) => (v: string) => setF((p) => ({ ...p, [k]: v }));

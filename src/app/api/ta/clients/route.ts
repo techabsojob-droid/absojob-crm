@@ -8,6 +8,7 @@ import { canAccessJob, mappedClientIds } from "@/lib/mock/pipeline";
 import { istNow } from "@/lib/mock/ess";
 import { countEvents, kpiEvents } from "@/lib/mock/kpi";
 import { esc } from "@/lib/mock/recruiter";
+import { personalSender } from "@/lib/mailer";
 
 // Client management belongs to TA Managers (their mapped clients) and Super Admin (all); recruiters have no access
 const MANAGERS = ["SUPER_ADMIN", "TA_MANAGER"] as const;
@@ -101,7 +102,7 @@ export async function POST(request: Request) {
 
     let emailStatus: string | null = null;
     if (b.channel === "EMAIL" && direction === "OUTGOING" && b.send) {
-        const mail = sendEmail(me.orgId, me, { to: [client.contactEmail], replyTo: me.email, subject, relatedType: "Client", relatedId: client.id, html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6">${esc(text).replace(/\n/g, "<br>")}</div>` });
+        const mail = sendEmail(me.orgId, me, { sendAs: personalSender(me), to: [client.contactEmail], replyTo: me.email, subject, relatedType: "Client", relatedId: client.id, html: `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.6">${esc(text).replace(/\n/g, "<br>")}</div>` });
         if (mail.status === "FAILED") return bad(mail.error ?? "Email could not be sent");
         emailStatus = mail.status;
     }

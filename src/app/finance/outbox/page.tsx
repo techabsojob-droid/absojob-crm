@@ -14,7 +14,7 @@ export default function OutboxPage() {
     return (
         <div className="space-y-6">
             <PageHeader title="Email Outbox" subtitle="Invoices, reminders and statements sent to clients" />
-            {data?.provider === "none" && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">No email provider configured — messages are logged here but not delivered. Set RESEND_API_KEY (and MAIL_FROM) on the server to send for real.</p>}
+            {data?.provider === "none" && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">No email provider configured — messages are logged here but not delivered. Set SMTP_USER and SMTP_PASS (a Gmail address and its App Password), or RESEND_API_KEY and MAIL_FROM, on the server to send for real.</p>}
             <SectionCard title={`${data?.messages.length ?? 0} message(s)`}>
                 {!data?.messages.length ? <EmptyState icon={Mail} message="Nothing sent yet." /> : (
                     <ul className="divide-y divide-neutral-100 text-sm">

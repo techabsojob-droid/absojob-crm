@@ -5,16 +5,17 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
-    Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Clock, ThumbsUp, AlarmClock, Download, Plus, Search, Users, ExternalLink, Database, Globe, UserPlus,
+    Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Clock, ThumbsUp, AlarmClock, Download, Plus, Search, Users, ExternalLink, Database, Globe, UserPlus, Smartphone,
 } from "lucide-react";
 import { PageHeader, StatCard, Badge, SectionCard, ModalShell, EmptyState } from "@/components/shared/ui";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { inputCls } from "@/components/finance/kit";
 import {
-    CallForm, CallDetails, CallHistory, callLabel, CALL_INTEREST, CALL_NEXT_ACTION, CALL_PURPOSE, CALL_STATUS,
+    CallForm, CallDetails, CallHistory, callLabel, callPrefillFrom, type CallPrefill, CALL_INTEREST, CALL_NEXT_ACTION, CALL_PURPOSE, CALL_STATUS,
     QUICK_FILTERS, QuickFilterChips, type QuickFilter, type Call, type CallAppOption,
 } from "@/components/ta/CallLog";
 import { OutsideCallDialog, OutsideCallsLog } from "@/components/ta/OutsideCalls";
+import PhoneSync from "@/components/ta/PhoneSync";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 
@@ -44,6 +45,7 @@ const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0,
 const daysAgo = (n: number) => new Date(Date.now() + 330 * 60000 - n * 86400000).toISOString().slice(0, 10);
 const PERIODS = [["today", "Today"], ["7d", "Last 7 days"], ["30d", "Last 30 days"], ["all", "All time"], ["custom", "Custom"]] as const;
 type Period = (typeof PERIODS)[number][0];
+type OutsidePerson = NonNullable<React.ComponentProps<typeof OutsideCallDialog>["prefill"]>;
 const sel = "px-2.5 py-1.5 rounded-lg border border-neutral-200 bg-white text-xs font-semibold text-neutral-700 outline-none focus:border-primary";
 
 export default function TaCallsPageRoute() {
@@ -66,7 +68,9 @@ function TaCallsPage() {
     // Two separate logs: candidates in the database, and people called from outside data (portals, sheets, references)
     const searchParams = useSearchParams();
     const [tab, setTab] = useState<"database" | "outside">(searchParams.get("tab") === "outside" ? "outside" : "database");
-    const [outsideOpen, setOutsideOpen] = useState<null | { phone?: string; personName?: string }>(null);
+    const [outsideOpen, setOutsideOpen] = useState<null | (OutsidePerson & { callPrefill?: CallPrefill; extraBody?: Record<string, unknown> })>(null);
+    // A call from the phone: open the log form with its time / length filled in, linked back to it
+    const [logExtra, setLogExtra] = useState<null | { callPrefill: CallPrefill; extra: Record<string, unknown>; applicationId?: string }>(null);
     const useDatabase = (candidateId: string) => { setOutsideOpen(null); setTab("database"); setLogFor(candidateId); setLogOpen(true); };
 
     const range = period === "today" ? { from: istToday(), to: istToday() }
@@ -106,6 +110,8 @@ function TaCallsPage() {
                     </button>
                 }
             />
+
+            <PhoneSync onLogOutside={(r) => setOutsideOpen({ phone: r.phone, personName: r.personName, callPrefill: r.callPrefill, extraBody: r.extraBody })} />
 
             {/* Calls to make */}
             {toCall.length > 0 && (
@@ -158,7 +164,7 @@ function TaCallsPage() {
             </div>
 
             {tab === "outside" ? (
-                <OutsideCallsLog manager={manager} range={range} onLog={(prefill) => setOutsideOpen(prefill ?? {})} onUseDatabase={useDatabase} />
+                <OutsideCallsLog manager={manager} range={range} onLog={(prefill, fromPhone) => setOutsideOpen({ ...prefill, ...fromPhone })} onUseDatabase={useDatabase} />
             ) : (<>
 
             {/* Filters */}
@@ -247,6 +253,7 @@ function TaCallsPage() {
                                             <td className="px-2 py-2.5 space-y-1">
                                                 <Badge value={c.callStatus} label={callLabel(CALL_STATUS, c.callStatus)} />
                                                 {c.candidateInterest && <div><Badge value={c.candidateInterest} label={callLabel(CALL_INTEREST, c.candidateInterest)} /></div>}
+                                                {c.fromPhone && <p className={`inline-flex items-center gap-1 text-[10px] font-semibold ${c.feedbackPending ? "text-amber-700" : "text-neutral-400"}`}><Smartphone size={10} /> {c.feedbackPending ? "From phone · add feedback" : "From phone"}</p>}
                                             </td>
                                             <td className="px-2 py-2.5 max-w-[240px]">
                                                 <p className="text-neutral-700 line-clamp-2">{c.callOutcome || c.remarks}</p>
@@ -282,21 +289,27 @@ function TaCallsPage() {
                         <CallDetails c={detail} />
                         <div className="flex flex-wrap gap-2 pt-3 border-t border-neutral-100">
                             <Link href={`/ta/candidates/${detail.candidateId}`} className="px-3 py-2 rounded-md border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50 flex items-center gap-1.5"><ExternalLink size={13} /> Candidate profile</Link>
-                            <button type="button" onClick={() => { setLogFor(detail.candidateId); setDetail(null); setLogOpen(true); }} className="px-3 py-2 rounded-md bg-primary text-white text-xs font-medium flex items-center gap-1.5"><Phone size={13} /> Log another call</button>
+                            {detail.fromPhone && detail.feedbackPending && detail.recruiterId === user?.id && (
+                                <button type="button" onClick={() => { const d = detail; setLogFor(d.candidateId); setLogExtra({ callPrefill: callPrefillFrom(d), extra: { replacesCallId: d.id }, applicationId: d.applicationId ?? undefined }); setDetail(null); setLogOpen(true); }} className="px-3 py-2 rounded-md bg-amber-600 text-white text-xs font-medium flex items-center gap-1.5"><Smartphone size={13} /> Add feedback</button>
+                            )}
+                            <button type="button" onClick={() => { setLogFor(detail.candidateId); setLogExtra(null); setDetail(null); setLogOpen(true); }} className="px-3 py-2 rounded-md bg-primary text-white text-xs font-medium flex items-center gap-1.5"><Phone size={13} /> Log another call</button>
                         </div>
                     </div>
                 </ModalShell>
             )}
 
-            {logOpen && <LogCallDialog initialCandidateId={logFor} onClose={() => setLogOpen(false)}
+            {logOpen && <LogCallDialog initialCandidateId={logFor} fromPhone={logExtra} onClose={() => { setLogOpen(false); setLogExtra(null); }}
                 onOutside={(term) => { setLogOpen(false); setOutsideOpen(/\d{6,}/.test(term.replace(/\D/g, "")) ? { phone: term } : { personName: term }); }} />}
-            {outsideOpen && <OutsideCallDialog prefill={outsideOpen} onClose={() => setOutsideOpen(null)} onUseDatabase={useDatabase} />}
+            {outsideOpen && (() => { const { callPrefill, extraBody, ...person } = outsideOpen; return <OutsideCallDialog prefill={person} callPrefill={callPrefill} extraBody={extraBody} onClose={() => setOutsideOpen(null)} onUseDatabase={useDatabase} />; })()}
         </div>
     );
 }
 
 /** Pick any candidate (search by name, phone, email or code), then log the call with full feedback. */
-function LogCallDialog({ initialCandidateId, onClose, onOutside }: { initialCandidateId: string | null; onClose: () => void; onOutside: (term: string) => void }) {
+function LogCallDialog({ initialCandidateId, onClose, onOutside, fromPhone }: {
+    initialCandidateId: string | null; onClose: () => void; onOutside: (term: string) => void;
+    fromPhone?: { callPrefill: CallPrefill; extra: Record<string, unknown>; applicationId?: string } | null;
+}) {
     const [candidateId, setCandidateId] = useState<string | null>(initialCandidateId);
     const [term, setTerm] = useState("");
     const t = useDeferredValue(term.trim());
@@ -379,6 +392,7 @@ function LogCallDialog({ initialCandidateId, onClose, onOutside }: { initialCand
                             candidateId={cand.id}
                             applications={apps}
                             defaults={{ currentCtcLpa: cand.currentCtcLpa || undefined, expectedCtcLpa: cand.expectedCtcLpa || undefined, noticePeriodDays: cand.noticePeriodDays, location: cand.location || undefined }}
+                            callPrefill={fromPhone?.callPrefill} extra={fromPhone?.extra} defaultApplicationId={fromPhone?.applicationId}
                             onDone={onClose}
                         />
                     </div>

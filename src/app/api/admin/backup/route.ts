@@ -6,7 +6,7 @@ import { TABLES } from "@/lib/db/registry.generated";
 import { renderExport } from "@/lib/export-formats";
 
 // Never leave the server, even in a Super Admin backup
-const SECRET_FIELDS = new Set(["passwordHash", "mfaSecretEnc", "mfaPendingSecretEnc", "tempPasswordHash", "sessionSecret"]);
+const SECRET_FIELDS = new Set(["passwordHash", "mfaSecretEnc", "mfaPendingSecretEnc", "mailPassEnc", "phoneSync", "tempPasswordHash", "sessionSecret"]);
 
 const clean = (o: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(o).filter(([k]) => !SECRET_FIELDS.has(k)));

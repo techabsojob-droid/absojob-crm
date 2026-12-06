@@ -4,11 +4,11 @@ import type { NavGroup } from "@/components/shared/Sidebar";
 import AppShell from "@/components/shared/AppShell";
 import {
     LayoutDashboard, FileText, Receipt, Wallet, CreditCard, Banknote, Building2, BarChart3, Settings,
-    HandCoins, Repeat, Timer, Store, BookOpen, Landmark, Scale, Mail,
+    HandCoins, Repeat, Timer, Store, BookOpen, Landmark, Scale, Mail, ClipboardCheck,
 } from "lucide-react";
 
 const FINANCE_NAV: NavGroup[] = [
-    { groupTitle: "OVERVIEW", items: [{ label: "Dashboard", icon: LayoutDashboard, href: "/finance/dashboard" }] },
+    { groupTitle: "OVERVIEW", items: [{ label: "Dashboard", icon: LayoutDashboard, href: "/finance/dashboard" }, { label: "Daily Report", icon: ClipboardCheck, href: "/finance/daily-report", tooltipHint: "Send your end-of-day report" }] },
     {
         groupTitle: "RECEIVABLES",
         items: [

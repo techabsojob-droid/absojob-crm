@@ -182,9 +182,9 @@ export function issueTempPassword(user: User): string {
 }
 
 /** A user record safe to send to the browser (never includes the password hash). */
-export function publicUser<T extends Partial<User>>(u: T): Omit<T, "passwordHash" | "mfaSecretEnc" | "mfaPendingSecretEnc"> {
-    const { passwordHash: _hash, mfaSecretEnc: _mfa, mfaPendingSecretEnc: _pending, ...rest } = u;
-    void _hash; void _mfa; void _pending;
+export function publicUser<T extends Partial<User>>(u: T): Omit<T, "passwordHash" | "mfaSecretEnc" | "mfaPendingSecretEnc" | "mailPassEnc" | "phoneSync"> {
+    const { passwordHash: _hash, mfaSecretEnc: _mfa, mfaPendingSecretEnc: _pending, mailPassEnc: _mail, phoneSync: _phone, ...rest } = u;
+    void _hash; void _mfa; void _pending; void _mail; void _phone;
     return rest;
 }
 

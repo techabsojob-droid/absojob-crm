@@ -149,6 +149,9 @@ export async function POST(request: Request) {
 
     const parsed = parseCall(b);
     if (!parsed.ok) return bad(parsed.error);
+    // Feedback for a call the phone logged by itself: the full entry takes its place
+    const replaces = b.replacesCallId ? callActivities.find((c) => c.id === b.replacesCallId && c.orgId === me.orgId && c.recruiterId === me.id && c.fromPhone && c.candidateId === cand.id) : undefined;
+    if (b.replacesCallId && !replaces) return bad("The phone call to add feedback to was not found", 404);
     const { callStatus, purpose, nextAction, remarks } = parsed.call;
     const connected = callStatus === "CONNECTED";
 
@@ -163,7 +166,9 @@ export async function POST(request: Request) {
         ...parsed.call,
         followUpTaskId: null,
         createdAt: now,
+        ...(replaces ? { fromPhone: true, phoneCallKey: replaces.phoneCallKey ?? null, feedbackPending: false } : {}),
     };
+    if (replaces) callActivities.splice(callActivities.indexOf(replaces), 1);
 
     // This call takes care of my earlier reminders to call this candidate that are due by now
     const today = istDay(now);
