@@ -17,7 +17,7 @@ interface PhoneData {
     pairing: { expiresAt: string } | null;
     inbox: InboxItem[];
     feedbackPending: number;
-    apkUrl: string;
+    apkUrl: string | null;
     serverUrl: string | null;
 }
 export interface PhoneLogRequest { phone: string; personName?: string; callPrefill: CallPrefill; extraBody: Record<string, unknown> }
@@ -135,7 +135,7 @@ export default function PhoneSync({ onLogOutside }: { onLogOutside: (r: PhoneLog
     );
 }
 
-function ConnectPhone({ apkUrl, serverUrl, devices, onClose }: { apkUrl: string; serverUrl: string | null; devices: number; onClose: () => void }) {
+function ConnectPhone({ apkUrl, serverUrl, devices, onClose }: { apkUrl: string | null; serverUrl: string | null; devices: number; onClose: () => void }) {
     const qc = useQueryClient();
     const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
     const get = useMutation({
@@ -157,8 +157,12 @@ function ConnectPhone({ apkUrl, serverUrl, devices, onClose }: { apkUrl: string;
             <ol className="space-y-4 text-[13px] text-neutral-700">
                 <li className={step}><span className={n}>1</span><div className="space-y-1.5">
                     <p>On your Android phone, install the <b>AbsoJob Calls</b> app.</p>
-                    <a href={apkUrl} className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-neutral-300 text-xs font-medium hover:bg-neutral-50"><Download size={13} /> Download the app (APK)</a>
-                    <p className="text-[11px] text-neutral-500">Open this page on the phone, or send yourself the link. Android asks to allow “Install unknown apps” once.</p>
+                    {apkUrl ? (<>
+                        <a href={apkUrl} download className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md border border-neutral-300 text-xs font-medium hover:bg-neutral-50"><Download size={13} /> Download the app (APK)</a>
+                        <p className="text-[11px] text-neutral-500">Open this page on the phone, or send yourself the link. Android asks to allow “Install unknown apps” once.</p>
+                    </>) : (
+                        <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">The app isn&apos;t uploaded to the CRM yet. Ask your admin for the AbsoJob Calls APK.</p>
+                    )}
                 </div></li>
                 <li className={step}><span className={n}>2</span><div>
                     <p>Open the app and allow <b>Call logs</b> and <b>Contacts</b> when it asks.</p>
