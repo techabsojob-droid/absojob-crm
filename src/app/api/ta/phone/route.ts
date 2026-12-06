@@ -1,3 +1,5 @@
+import { existsSync } from "fs";
+import { join } from "path";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/mock/server";
 import { callActivities, externalCalls, addAudit } from "@/lib/mock/data";
@@ -5,7 +7,18 @@ import { bad, body } from "@/lib/mock/fin/http";
 import { lastTen } from "@/lib/calls";
 import { PHONE_ROLES, newPairingCode, phoneInbox, phoneState } from "@/lib/mock/phone-sync";
 
-const APK_URL = process.env.NEXT_PUBLIC_CALLS_APK_URL || "/downloads/absojob-calls.apk";
+/**
+ * Where the Android app can be downloaded: NEXT_PUBLIC_CALLS_APK_URL (a full https link, or a path under public/),
+ * else public/downloads/absojob-calls.apk. A local file that isn't there yet gives null, so the page says so instead of a 404.
+ */
+function apkUrl(): string | null {
+    const raw = (process.env.NEXT_PUBLIC_CALLS_APK_URL || "/downloads/absojob-calls.apk").trim();
+    if (/^https?:\/\//i.test(raw)) return raw;
+    // "public/downloads/x.apk", "downloads/x.apk" and "/downloads/x.apk" all mean the same file
+    const path = "/" + raw.replace(/^\/+/, "").replace(/^public\//, "");
+    if (path.includes("..")) return null;
+    return existsSync(join(process.cwd(), "public", path)) ? path : null;
+}
 
 // GET: my connected phones, calls from the phone that need a decision, and calls logged by themselves that still need feedback
 export async function GET() {
@@ -22,7 +35,7 @@ export async function GET() {
         pairing: st.pairing && Date.parse(st.pairing.expiresAt) > Date.now() ? { expiresAt: st.pairing.expiresAt } : null,
         inbox: phoneInbox(me),
         feedbackPending: pending.length,
-        apkUrl: APK_URL,
+        apkUrl: apkUrl(),
         serverUrl: process.env.NEXT_PUBLIC_APP_URL || null,
     });
 }
