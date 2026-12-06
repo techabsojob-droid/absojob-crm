@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
+import android.os.PowerManager
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
@@ -46,6 +47,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        render() // e.g. back from the background / permission settings
         if (store.paired && CallSync.hasPermission(this)) syncNow(quiet = true)
     }
 
@@ -108,7 +110,7 @@ class MainActivity : Activity() {
                     store.userName = r.optJSONObject("user")?.optString("name")
                     store.since = Api.millis(r.optString("since"))
                     SyncWorker.schedule(this)
-                    main.post { render(); if (CallSync.hasPermission(this)) syncNow(quiet = false) }
+                    main.post { render(); if (CallSync.hasPermission(this)) syncNow(quiet = false); if (!backgroundAllowed()) askBackground() }
                 } catch (e: Exception) {
                     main.post { connect.isEnabled = true; status.setTextColor(Color.rgb(180, 30, 30)); status.text = e.message ?: "Couldn't reach the CRM. Check the address and internet." }
                 }
@@ -124,7 +126,12 @@ class MainActivity : Activity() {
         val last = if (store.lastSync == 0L) "Not synced yet" else "Last sync: " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(store.lastSync))
         root.addView(text(last, 14f))
         store.lastResult?.let { root.addView(text(it, 14f, color = Color.DKGRAY)) }
-        root.addView(text("New calls are sent every 15 minutes when there's internet, and each time you open this app.", 13f, color = Color.GRAY).apply { setPadding(0, dp(8), 0, dp(8)) })
+        if (!backgroundAllowed()) {
+            root.addView(text("Allow background so calls are sent by themselves even when the app is closed.", 14f, color = Color.rgb(160, 80, 0)).apply { setPadding(0, dp(12), 0, 0) })
+            root.addView(button("Allow background") { askBackground() })
+        } else {
+            root.addView(text("Automatic: each call is sent by itself a few seconds after it ends. You don't need to open this app.", 13f, color = Color.rgb(20, 120, 60)).apply { setPadding(0, dp(8), 0, dp(8)) })
+        }
         root.addView(button("Sync now") { syncNow(quiet = false) })
         root.addView(space())
         root.addView(button("Disconnect this phone", secondary = true) {
@@ -149,6 +156,19 @@ class MainActivity : Activity() {
                 store.lastResult = e.message ?: "Couldn't reach the CRM. Check your internet."
             }
             main.post { render() }
+        }
+    }
+
+    /** Phone makers stop apps in the background to save battery; this asks to leave the app alone. */
+    private fun backgroundAllowed(): Boolean =
+        Build.VERSION.SDK_INT < 23 || (getSystemService(POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName)
+
+    private fun askBackground() {
+        if (Build.VERSION.SDK_INT < 23) return
+        try {
+            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        } catch (e: Exception) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
     }
 

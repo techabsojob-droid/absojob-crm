@@ -76,6 +76,8 @@ export interface PhoneSyncState {
   devices: PhoneDevice[];
   pairing: { codeHash: string; expiresAt: string } | null;
   inbox: PhoneInboxItem[];
+  /** Calls with numbers saved in the phone's contacts (family, friends) are not kept unless the number is in the CRM. Default on. */
+  skipSavedContacts?: boolean;
 }
 
 // ─── Clients (companies whose positions we fill) ──────────────

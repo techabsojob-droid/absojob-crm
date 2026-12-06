@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Only the call log (number, time, length, direction). No recordings, SMS or contacts. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- To ask once that the phone doesn't stop the app in the background (calls sync by themselves) -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <application
         android:allowBackup="false"

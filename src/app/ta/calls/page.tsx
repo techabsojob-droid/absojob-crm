@@ -103,7 +103,7 @@ function TaCallsPage() {
         <div className="space-y-6 pb-16 max-w-[1600px] mx-auto">
             <PageHeader
                 title="Calls"
-                subtitle="Log calls in a few taps. Reminders you set show up here when they're due."
+                subtitle="Calls from your phone come in by themselves: tap the result. Call-back reminders show below."
                 action={
                     <button type="button" onClick={() => { setLogFor(null); setLogOpen(true); }} className="px-4 py-2 rounded-md bg-primary text-white text-xs font-medium shadow-md flex items-center gap-1.5">
                         <Plus size={14} /> Log a call
@@ -111,7 +111,11 @@ function TaCallsPage() {
                 }
             />
 
-            <PhoneSync onLogOutside={(r) => setOutsideOpen({ phone: r.phone, personName: r.personName, callPrefill: r.callPrefill, extraBody: r.extraBody })} />
+            <PhoneSync onOpenFull={(q) => {
+                const callPrefill = { ...callPrefillFrom(q), callStatus: "CONNECTED" };
+                if (q.kind === "candidate" && q.personId) { setLogFor(q.personId); setLogExtra({ callPrefill, extra: { replacesCallId: q.id } }); setLogOpen(true); }
+                else setOutsideOpen({ personName: q.name, phone: q.phone, callPrefill, extraBody: { replacesCallId: q.id } });
+            }} />
 
             {/* Calls to make */}
             {toCall.length > 0 && (
@@ -141,9 +145,10 @@ function TaCallsPage() {
                 </SectionCard>
             )}
 
+            <h2 className="text-sm font-semibold text-neutral-900 pt-2">Call history</h2>
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex bg-neutral-100 p-1 rounded-xl border border-neutral-200/60">
-                    {([["database", "Candidates", Database], ["outside", "Outside contacts", Globe]] as const).map(([k, l, I]) => (
+                    {([["database", "Candidates (database)", Database], ["outside", "New numbers (outside)", Globe]] as const).map(([k, l, I]) => (
                         <button key={k} type="button" onClick={() => setTab(k)} className={`px-4 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${tab === k ? "bg-white shadow-2xs text-neutral-900" : "text-neutral-500 hover:text-neutral-800"}`}>
                             <I size={13} /> {l}
                         </button>
@@ -253,7 +258,7 @@ function TaCallsPage() {
                                             <td className="px-2 py-2.5 space-y-1">
                                                 <Badge value={c.callStatus} label={callLabel(CALL_STATUS, c.callStatus)} />
                                                 {c.candidateInterest && <div><Badge value={c.candidateInterest} label={callLabel(CALL_INTEREST, c.candidateInterest)} /></div>}
-                                                {c.fromPhone && <p className={`inline-flex items-center gap-1 text-[10px] font-semibold ${c.feedbackPending ? "text-amber-700" : "text-neutral-400"}`}><Smartphone size={10} /> {c.feedbackPending ? "From phone · add feedback" : "From phone"}</p>}
+                                                {c.fromPhone && <p className={`inline-flex items-center gap-1 text-[10px] font-semibold ${c.feedbackPending ? "text-amber-700" : "text-neutral-400"}`}><Smartphone size={10} /> {c.feedbackPending ? "From phone · result pending" : "From phone"}</p>}
                                             </td>
                                             <td className="px-2 py-2.5 max-w-[240px]">
                                                 <p className="text-neutral-700 line-clamp-2">{c.callOutcome || c.remarks}</p>
