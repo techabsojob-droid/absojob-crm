@@ -41,10 +41,30 @@ export const CONTRACT_TYPES = [
 ] as const satisfies Opt;
 
 export const DEFAULT_DEPARTMENTS = [
-    "Engineering", "Product", "Design", "Data & Analytics", "Quality Assurance", "DevOps & Cloud", "IT Infrastructure", "Information Security",
-    "Sales", "Marketing", "Business Development", "Customer Support", "Operations", "Supply Chain & Logistics", "Finance & Accounts",
-    "Human Resources", "Administration", "Legal & Compliance", "Manufacturing", "Healthcare", "Research & Development", "General",
+    "Sales & Business Development", "Sales", "Business Development", "Marketing", "Operations & Underwriting",
+    "Human Resources", "HR Operations", "HR Talent Acquisition", "HR Compliance", "HR Business Partner",
+    "Training & Learning Development", "Finance & Accounts", "IT",
 ] as const;
+
+/** Sales channels (insurance / BFSI clients). A sub-channel is stored as "Channel · Sub-channel". */
+export const SALES_CHANNELS: readonly { name: string; subs?: readonly string[] }[] = [
+    { name: "Agency" },
+    { name: "Agency Partner Channel" },
+    { name: "Direct Channel", subs: ["Direct Priority", "Direct Loyalty", "Direct Open Market", "Direct Marketing"] },
+    { name: "S2S Direct Marketing Channel" },
+    { name: "Bancassurance Channel", subs: ["Banca PSU Bank Channel", "Banca NBFC", "Banca Small Finance Bank", "Banca Branch Banking", "Banca MFI"] },
+    { name: "Defence Channel" },
+    { name: "WIN Channel" },
+    { name: "Broking Channel" },
+    { name: "Credit Life Channel" },
+    { name: "Digital Channel", subs: ["Ecommerce", "Digital Partnership", "Digital Direct Sales"] },
+    { name: "Group Business", subs: ["Group Insurance", "Group Credit Life", "Employee Benefits", "Group Term Life", "Government & Social Sector Channel"] },
+    { name: "Corporate Agency Channel" },
+    { name: "Agency IMF Channel" },
+    { name: "Partner Distribution Channel" },
+];
+/** Every channel and sub-channel as the value saved on a requisition. */
+export const SALES_CHANNEL_VALUES: string[] = SALES_CHANNELS.flatMap((c) => [c.name, ...(c.subs ?? []).map((s) => `${c.name} · ${s}`)]);
 
 export const DEFAULT_INTERVIEW_ROUNDS = ["HR Screening", "Technical Round 1", "Technical Round 2", "Managerial Round", "Client Interview", "HR Discussion", "Final Offer"] as const;
 

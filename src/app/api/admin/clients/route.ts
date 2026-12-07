@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { defaultCommissionRate, defaultCreditDays } from "@/lib/org-settings";
 import { requireRole } from "@/lib/mock/server";
-import { jobs, applications, users, nextIds, clientCommunications } from "@/lib/mock/data";
+import { jobs, applications, clients, users, nextIds, clientCommunications } from "@/lib/mock/data";
 import { creditStatusOf } from "@/lib/mock/finance";
 import { OPEN_JOB_STATUSES } from "@/lib/requisition-options";
 import { getClientsFromDb, createClientInDb, logAudit } from "@/lib/supabase/db";
@@ -107,6 +107,30 @@ export async function POST(request: Request) {
     const me = auth.user;
 
     const body = await request.json();
+
+    // { names: [...], industry } : many clients at once by name only; contact and commercial details are filled in later
+    if (Array.isArray(body.names)) {
+        const have = new Set(clients.filter((c) => c.orgId === me.orgId).map((c) => c.companyName.trim().toLowerCase()));
+        const names = [...new Set(body.names.map((n: unknown) => String(n ?? "").replace(/^\s*\d+[.)]\s*/, "").replace(/\s+/g, " ").trim().slice(0, 160)).filter(Boolean))] as string[];
+        if (!names.length) return NextResponse.json({ error: "Type at least one client name" }, { status: 400 });
+        if (names.length > 200) return NextResponse.json({ error: "Add at most 200 clients at once" }, { status: 400 });
+        const added: string[] = []; const skipped: string[] = [];
+        for (const name of names) {
+            if (have.has(name.toLowerCase())) { skipped.push(name); continue; }
+            have.add(name.toLowerCase());
+            const now = new Date().toISOString();
+            const saved = await createClientInDb({
+                id: nextIds.client(), orgId: me.orgId, companyName: name, industry: String(body.industry || "Other").slice(0, 60), website: null,
+                contactPerson: "", contactEmail: "", contactPhone: "", address: null, status: "ONBOARDING", agreementUrl: null,
+                commissionRate: defaultCommissionRate(me.orgId), creditDays: defaultCreditDays(me.orgId), accountManagerId: me.id,
+                taManagerIds: me.role === "SUPER_ADMIN" ? [] : [me.id], estimatedValue: "", notes: null, createdAt: now, updatedAt: now,
+            });
+            added.push(saved.companyName);
+            await logAudit({ orgId: me.orgId, actorUserId: me.id, actorRole: me.role, action: "CLIENT_CREATED", entity: "Client", entityId: saved.id, detail: `Added ${saved.companyName} (details to be filled in)` });
+        }
+        return NextResponse.json({ added, skipped }, { status: 201 });
+    }
+
     if (!body.companyName || !body.contactPerson || !body.contactEmail) {
         return NextResponse.json({ error: "companyName, contactPerson, contactEmail required" }, { status: 400 });
     }

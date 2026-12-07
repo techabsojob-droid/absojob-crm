@@ -11,7 +11,7 @@ import { api } from "@/lib/api";
 import type { JobRequisition } from "@/lib/types";
 import {
     BILLING_TYPES, CONTRACT_TYPES, DEFAULT_INTERVIEW_ROUNDS, EMPLOYMENT_TYPES, HIRING_REASONS, JOB_CATEGORIES, JOINING_TIMELINES, NOTICE_PERIODS,
-    PRIORITIES, QUALIFICATIONS, REQUISITION_TYPES, SALARY_TYPES, WORK_MODES, optLabel, requisitionStatusLabel, salaryUnit, toLpa,
+    PRIORITIES, QUALIFICATIONS, REQUISITION_TYPES, SALARY_TYPES, SALES_CHANNELS, WORK_MODES, optLabel, requisitionStatusLabel, salaryUnit, toLpa,
 } from "@/lib/requisition-options";
 import { Combobox, Field, inputCls, RichText, RichTextEditor, RoundsEditor, Section, TagInput, textareaCls, Toggle, type Option } from "./controls";
 import { EMPTY_LOCATION, IndiaLocationPicker, locationSummary, type LocationValue } from "./IndiaLocationPicker";
@@ -28,7 +28,7 @@ interface Options {
 }
 type Office = { building: string; floor: string; street: string; landmark: string };
 type F = LocationValue & {
-    title: string; clientId: string; clientRequisitionId: string; department: string; jobCategory: string; employmentType: string; requisitionType: string; replacementFor: string;
+    title: string; clientId: string; clientRequisitionId: string; department: string; channel: string; jobCategory: string; employmentType: string; requisitionType: string; replacementFor: string;
     openings: string; priority: string;
     experienceMinYears: string; experienceMaxYears: string; salaryType: string; salaryAmountMin: string; salaryAmountMax: string; noticePeriodPreference: string; joiningPreference: string;
     skills: string[]; preferredSkills: string[]; minimumQualification: string; preferredQualification: string; certifications: string[];
@@ -43,7 +43,7 @@ type Errors = Partial<Record<keyof F | "officeAddress", string>>;
 
 const EMPTY: F = {
     ...EMPTY_LOCATION,
-    title: "", clientId: "", clientRequisitionId: "", department: "", jobCategory: "", employmentType: "FULL_TIME", requisitionType: "NEW_POSITION", replacementFor: "",
+    title: "", clientId: "", clientRequisitionId: "", department: "", channel: "", jobCategory: "", employmentType: "FULL_TIME", requisitionType: "NEW_POSITION", replacementFor: "",
     openings: "1", priority: "MEDIUM",
     experienceMinYears: "", experienceMaxYears: "", salaryType: "ANNUAL_CTC", salaryAmountMin: "", salaryAmountMax: "", noticePeriodPreference: "", joiningPreference: "",
     skills: [], preferredSkills: [], minimumQualification: "", preferredQualification: "", certifications: [], descriptionHtml: "", responsibilitiesHtml: "", additionalRequirements: "",
@@ -62,7 +62,7 @@ const STEPS = [
     { key: "review", title: "Review & Submit", short: "Review" },
 ] as const;
 const STEP_FIELDS: (keyof F | "officeAddress")[][] = [
-    ["title", "clientId", "clientRequisitionId", "department", "jobCategory", "employmentType", "requisitionType", "replacementFor", "openings", "priority"],
+    ["title", "clientId", "clientRequisitionId", "department", "channel", "jobCategory", "employmentType", "requisitionType", "replacementFor", "openings", "priority"],
     ["experienceMinYears", "experienceMaxYears", "salaryType", "salaryAmountMin", "salaryAmountMax", "noticePeriodPreference", "joiningPreference", "skills", "preferredSkills", "minimumQualification", "preferredQualification", "certifications", "descriptionHtml", "responsibilitiesHtml", "additionalRequirements"],
     ["workMode", "locationStateCode", "locationDistrictId", "locationCityId", "locationLocality", "locationPincode", "officeAddress", "remoteLocationPreference"],
     ["primaryRecruiterId", "assignedTas", "hiringManagerName", "accountManagerId", "recruiterTeam", "targetCloseDate", "targetJoiningDate", "interviewRounds", "hiringReason", "internalNotes"],
@@ -151,7 +151,7 @@ function fromJob(j: Partial<JobRequisition>, duplicate: boolean): F {
     const office = (j.officeAddress ?? {}) as Partial<Office>;
     return {
         ...EMPTY,
-        title: s(j.title), clientId: s(j.clientId), clientRequisitionId: duplicate ? "" : s(j.clientRequisitionId), department: s(j.department), jobCategory: s(j.jobCategory),
+        title: s(j.title), clientId: s(j.clientId), clientRequisitionId: duplicate ? "" : s(j.clientRequisitionId), department: s(j.department), channel: s(j.channel), jobCategory: s(j.jobCategory),
         employmentType: s(j.employmentType) || "FULL_TIME", requisitionType: s(j.requisitionType) || (j.vacancyType === "REPLACEMENT" ? "REPLACEMENT" : "NEW_POSITION"),
         replacementFor: s(j.replacementFor), openings: s(j.openings || 1), priority: s(j.priority) || "MEDIUM",
         experienceMinYears: s(j.experienceMinYears), experienceMaxYears: s(j.experienceMaxYears), salaryType: s(j.salaryType) || "ANNUAL_CTC",
@@ -180,6 +180,11 @@ function fromJob(j: Partial<JobRequisition>, duplicate: boolean): F {
 }
 
 const strOpts = (list: readonly string[]): Option[] => list.map((x) => ({ value: x, label: x }));
+/** Sales channels with their sub-channels; the group shows as a hint. */
+const CHANNEL_OPTS: Option[] = SALES_CHANNELS.flatMap((c) => [
+    { value: c.name, label: c.name, hint: c.subs ? "Whole channel" : undefined },
+    ...(c.subs ?? []).map((sub) => ({ value: `${c.name} · ${sub}`, label: `${c.name} · ${sub}` })),
+]);
 
 // ─── Wizard ───────────────────────────────────────────────────
 export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: string; duplicateOf?: string }) {
@@ -396,6 +401,9 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                                 </Field>
                                 <Field label="Department" required error={errors.department} htmlFor="dept">
                                     <Combobox id="dept" value={f.department} options={strOpts(o?.departments ?? [])} allowCustom placeholder="Search or add department" error={errors.department} onChange={(v) => set("department", v)} />
+                                </Field>
+                                <Field label="Channel" hint="For sales roles, e.g. Agency, Bancassurance · Banca NBFC" htmlFor="channel">
+                                    <Combobox id="channel" value={f.channel} options={CHANNEL_OPTS} allowCustom placeholder="Search or add channel (optional)" onChange={(v) => set("channel", v)} />
                                 </Field>
                                 <Field label="Job Category" required error={errors.jobCategory} htmlFor="cat">
                                     <select id="cat" {...bind("jobCategory")} className={inputCls(errors.jobCategory)}><option value="">Select category</option>{JOB_CATEGORIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
@@ -636,7 +644,7 @@ function Review({ f, o, clientName, jump, errors }: { f: F; o?: Options; clientN
     const address = [f.officeAddress.building, f.officeAddress.floor, f.officeAddress.street, f.officeAddress.landmark].filter(Boolean).join(", ");
     const blocks: { title: string; step: number; rows: [string, React.ReactNode][] }[] = [
         { title: "Basic Information", step: 0, rows: [
-            ["Job title", f.title], ["Client", clientName], ["Client requisition ID", f.clientRequisitionId], ["Department", f.department], ["Job category", optLabel(JOB_CATEGORIES, f.jobCategory)],
+            ["Job title", f.title], ["Client", clientName], ["Client requisition ID", f.clientRequisitionId], ["Department", f.department], ["Channel", f.channel], ["Job category", optLabel(JOB_CATEGORIES, f.jobCategory)],
             ["Employment type", optLabel(EMPLOYMENT_TYPES, f.employmentType)], ["Requisition type", optLabel(REQUISITION_TYPES, f.requisitionType)], ["Replacement for", f.replacementFor],
             ["Openings", f.openings], ["Priority", optLabel(PRIORITIES, f.priority)],
         ] },
