@@ -128,7 +128,7 @@ export async function createRequisition(me: User, body: Record<string, unknown>)
 
 // Fields worth naming in the change history
 const TRACKED: (keyof JobRequisition)[] = [
-    "title", "clientId", "clientRequisitionId", "department", "jobCategory", "employmentType", "requisitionType", "replacementFor", "openings", "priority",
+    "title", "clientId", "clientRequisitionId", "department", "channel", "jobCategory", "employmentType", "requisitionType", "replacementFor", "openings", "priority",
     "experienceMinYears", "experienceMaxYears", "salaryType", "salaryAmountMin", "salaryAmountMax", "noticePeriodPreference", "joiningPreference",
     "skills", "preferredSkills", "minimumQualification", "preferredQualification", "certifications", "description", "responsibilities", "additionalRequirements",
     "workMode", "locationStateCode", "locationDistrictId", "locationCityId", "locationLocality", "locationPincode", "officeAddress", "remoteLocationPreference",

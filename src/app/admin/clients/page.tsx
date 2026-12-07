@@ -18,6 +18,9 @@ export default function ClientsPage() {
     const [statusFilter, setStatusFilter] = useState("ALL");
     const [industryFilter, setIndustryFilter] = useState("ALL");
     const [modalOpen, setModalOpen] = useState(false);
+    // Many clients at once, by name only (details filled in later)
+    const [bulkOpen, setBulkOpen] = useState(false);
+    const [bulk, setBulk] = useState({ names: "", industry: "Insurance" });
     const [filterDrawerOpen, setFilterDrawerOpen] = useState(false);
     const [selectedClients, setSelectedClients] = useState<string[]>([]);
 
@@ -42,6 +45,25 @@ export default function ClientsPage() {
             if (!res.ok) throw new Error("Failed to load clients");
             return res.json();
         },
+    });
+
+    const bulkMutation = useMutation({
+        mutationFn: async () => {
+            const res = await fetch("/api/admin/clients", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ names: bulk.names.split(/\n/), industry: bulk.industry }),
+            });
+            if (!res.ok) throw new Error((await res.json()).error ?? "Failed");
+            return res.json() as Promise<{ added: string[]; skipped: string[] }>;
+        },
+        onSuccess: (r) => {
+            toast.success(`${r.added.length} client${r.added.length === 1 ? "" : "s"} added${r.skipped.length ? ` · ${r.skipped.length} already there` : ""}. Open each one to fill in contact and commercial details.`, { duration: 8000 });
+            setBulkOpen(false);
+            setBulk({ names: "", industry: bulk.industry });
+            qc.invalidateQueries({ queryKey: ["clients"] });
+        },
+        onError: (e: Error) => toast.error(e.message),
     });
 
     const createMutation = useMutation({
@@ -124,6 +146,12 @@ export default function ClientsPage() {
                             <Download size={14} /> Export CSV
                         </button>
                         <button
+                            onClick={() => setBulkOpen(true)}
+                            className="px-3.5 py-2 bg-white border border-neutral-200 text-neutral-700 rounded-md text-xs font-medium hover:bg-neutral-50 transition-all flex items-center gap-1.5 shadow-xs"
+                        >
+                            <Plus size={14} /> Add many
+                        </button>
+                        <button
                             onClick={() => setModalOpen(true)}
                             className="px-4 py-2 bg-primary text-white rounded-md text-xs font-medium hover:bg-primary-dark transition-all shadow-md flex items-center gap-1.5"
                         >
@@ -201,7 +229,7 @@ export default function ClientsPage() {
                 <div className="bg-white p-4 rounded-2xl border border-neutral-200 shadow-sm flex items-center justify-between gap-4 animate-fade-in">
                     <div className="flex items-center gap-3">
                         <span className="text-xs font-bold text-neutral-700">Filter Industry:</span>
-                        {["ALL", "IT Services", "Fintech", "Healthcare", "E-commerce", "SaaS"].map((ind) => (
+                        {["ALL", "Insurance", "IT Services", "Fintech", "Healthcare", "E-commerce", "SaaS"].map((ind) => (
                             <button
                                 key={ind}
                                 onClick={() => setIndustryFilter(ind)}
@@ -344,6 +372,30 @@ export default function ClientsPage() {
                 </div>
             )}
 
+            {/* Add many clients by name */}
+            <ModalShell open={bulkOpen} onClose={() => setBulkOpen(false)} title="Add many clients">
+                <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); bulkMutation.mutate(); }}>
+                    <label className="block">
+                        <span className="text-xs font-bold text-neutral-500 uppercase tracking-wider">Client names, one per line</span>
+                        <textarea rows={10} value={bulk.names} onChange={(e) => setBulk({ ...bulk, names: e.target.value })} placeholder={"Aditya Birla Sun Life Insurance\nAxis Max Life Insurance\nBajaj Life Insurance"}
+                            className="mt-1 w-full px-3.5 py-2 rounded-xl border border-neutral-200 text-xs focus:border-primary outline-none" />
+                    </label>
+                    <label className="block">
+                        <span className="text-xs font-bold text-neutral-500 uppercase tracking-wider">Industry</span>
+                        <input list="bulk-industries" value={bulk.industry} onChange={(e) => setBulk({ ...bulk, industry: e.target.value })}
+                            className="mt-1 w-full px-3.5 py-2 rounded-xl border border-neutral-200 text-xs focus:border-primary outline-none" />
+                        <datalist id="bulk-industries">{["Insurance", "Banking & Finance", "IT Services", "Fintech", "Healthcare", "E-commerce", "SaaS", "Logistics"].map((x) => <option key={x} value={x} />)}</datalist>
+                    </label>
+                    <p className="text-[11px] text-neutral-500">Numbers like &quot;1.&quot; at the start are removed, and names already in the CRM are skipped. Contact person, email and commercials can be filled in later on each client.</p>
+                    <div className="flex justify-end gap-2">
+                        <button type="button" onClick={() => setBulkOpen(false)} className="px-4 py-2 rounded-md border border-neutral-200 text-xs font-medium">Cancel</button>
+                        <button type="submit" disabled={bulkMutation.isPending || !bulk.names.trim()} className="px-4 py-2 rounded-md bg-primary text-white text-xs font-medium disabled:opacity-50">
+                            {bulkMutation.isPending ? "Adding…" : `Add ${bulk.names.split(/\n/).filter((l) => l.trim()).length || ""} clients`}
+                        </button>
+                    </div>
+                </form>
+            </ModalShell>
+
             {/* Onboard Client Modal */}
             <ModalShell open={modalOpen} onClose={() => setModalOpen(false)} title="Onboard New Corporate Client" wide>
                 <form
@@ -368,6 +420,7 @@ export default function ClientsPage() {
                                 onChange={(e) => setForm({ ...form, industry: e.target.value })}
                                 className="mt-1 w-full px-3.5 py-2 rounded-xl border border-neutral-200 text-xs focus:border-primary outline-none"
                             >
+                                <option value="Insurance">Insurance</option>
                                 <option value="IT Services">IT Services</option>
                                 <option value="Fintech">Fintech</option>
                                 <option value="Healthcare">Healthcare</option>

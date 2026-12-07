@@ -86,6 +86,7 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     if (client) v.clientId = client.id;
     v.clientRequisitionId = str(b.clientRequisitionId, 60);
     v.department = str(b.department, 80) ?? undefined;
+    v.channel = str(b.channel, 120);
     if (strict) need("department", !!v.department, "Department is required");
     v.jobCategory = oneOf(keys(JOB_CATEGORIES), b.jobCategory) ?? undefined;
     if (b.jobCategory && !v.jobCategory) errors.jobCategory = "Unknown job category";

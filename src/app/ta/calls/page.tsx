@@ -1,11 +1,10 @@
 "use client";
 
 import { Suspense, useDeferredValue, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
-    Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Clock, ThumbsUp, AlarmClock, Download, Plus, Search, Users, ExternalLink, Database, Globe, UserPlus, Smartphone,
+    Phone, PhoneCall, PhoneIncoming, PhoneOutgoing, Clock, ThumbsUp, AlarmClock, Download, Plus, Search, Users, ExternalLink, UserPlus, Smartphone,
 } from "lucide-react";
 import { PageHeader, StatCard, Badge, SectionCard, ModalShell, EmptyState } from "@/components/shared/ui";
 import { SkeletonPulse } from "@/components/shared/UIStates";
@@ -14,14 +13,30 @@ import {
     CallForm, CallDetails, CallHistory, callLabel, callPrefillFrom, type CallPrefill, CALL_INTEREST, CALL_NEXT_ACTION, CALL_PURPOSE, CALL_STATUS,
     QUICK_FILTERS, QuickFilterChips, type QuickFilter, type Call, type CallAppOption,
 } from "@/components/ta/CallLog";
-import { OutsideCallDialog, OutsideCallsLog } from "@/components/ta/OutsideCalls";
+import { AddToDatabaseDialog, LEAD_SOURCES, OutsideCallDialog, type OutsideCall } from "@/components/ta/OutsideCalls";
 import PhoneSync from "@/components/ta/PhoneSync";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 
+/** A row of the shared log: a candidate call, or a call to a new number (outside contact). */
+type LogItem = Call & {
+    kind?: "candidate" | "outside"; source?: string; sourceDetail?: string | null; personName?: string; phone?: string; email?: string | null;
+    currentCompany?: string | null; currentDesignation?: string | null; totalExperienceYears?: number | null; skills?: string[]; jobId?: string | null;
+    convertedCandidateId?: string | null;
+};
+/** The person on a new-number call, as the outside-call form's fields. */
+const personOf = (c: LogItem) => ({
+    personName: c.personName ?? c.candidateName ?? "", phone: c.phone ?? c.candidatePhone ?? "", email: c.email ?? "", source: c.source ?? "", sourceDetail: c.sourceDetail ?? "",
+    currentCompany: c.currentCompany ?? "", currentDesignation: c.currentDesignation ?? "",
+    totalExperienceYears: c.totalExperienceYears != null ? String(c.totalExperienceYears) : "", skills: (c.skills ?? []).join(", "), jobId: c.jobId ?? "",
+});
+/** The line at the top of the log form for a call that came from the phone. */
+const phoneBanner = (dir: string, iso: string, secs: number) =>
+    `Call from your phone · ${dir} · ${new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${secs ? ` · ${Math.floor(secs / 60)}m ${secs % 60}s` : " · not connected"}. Time and length are filled in: add what happened.`;
+
 interface LogData {
     scope: "mine" | "team";
-    items: Call[];
+    items: LogItem[];
     truncated: boolean;
     recruiters: { id: string; name: string }[];
     stats: {
@@ -62,16 +77,14 @@ function TaCallsPage() {
     const [recruiterId, setRecruiterId] = useState("");
     const [search, setSearch] = useState("");
     const q = useDeferredValue(search.trim());
-    const [detail, setDetail] = useState<Call | null>(null);
+    const [detail, setDetail] = useState<LogItem | null>(null);
     const [logOpen, setLogOpen] = useState(false);
     const [logFor, setLogFor] = useState<string | null>(null); // candidate id preselected in the log modal
-    // Two separate logs: candidates in the database, and people called from outside data (portals, sheets, references)
-    const searchParams = useSearchParams();
-    const [tab, setTab] = useState<"database" | "outside">(searchParams.get("tab") === "outside" ? "outside" : "database");
-    const [outsideOpen, setOutsideOpen] = useState<null | (OutsidePerson & { callPrefill?: CallPrefill; extraBody?: Record<string, unknown> })>(null);
+    const [adding, setAdding] = useState<OutsideCall | null>(null); // a new number being added to the database
+    const [outsideOpen, setOutsideOpen] = useState<null | (OutsidePerson & { callPrefill?: CallPrefill; extraBody?: Record<string, unknown>; banner?: string })>(null);
     // A call from the phone: open the log form with its time / length filled in, linked back to it
-    const [logExtra, setLogExtra] = useState<null | { callPrefill: CallPrefill; extra: Record<string, unknown>; applicationId?: string }>(null);
-    const useDatabase = (candidateId: string) => { setOutsideOpen(null); setTab("database"); setLogFor(candidateId); setLogOpen(true); };
+    const [logExtra, setLogExtra] = useState<null | { callPrefill: CallPrefill; extra: Record<string, unknown>; applicationId?: string; banner?: string }>(null);
+    const useDatabase = (candidateId: string) => { setOutsideOpen(null); setLogFor(candidateId); setLogOpen(true); };
 
     const range = period === "today" ? { from: istToday(), to: istToday() }
         : period === "7d" ? { from: daysAgo(6), to: istToday() }
@@ -103,7 +116,7 @@ function TaCallsPage() {
         <div className="space-y-6 pb-16 max-w-[1600px] mx-auto">
             <PageHeader
                 title="Calls"
-                subtitle="Log calls in a few taps. Reminders you set show up here when they're due."
+                subtitle="Calls from your phone come in by themselves: open one and fill in what happened. Candidates and new numbers are in one log."
                 action={
                     <button type="button" onClick={() => { setLogFor(null); setLogOpen(true); }} className="px-4 py-2 rounded-md bg-primary text-white text-xs font-medium shadow-md flex items-center gap-1.5">
                         <Plus size={14} /> Log a call
@@ -111,7 +124,20 @@ function TaCallsPage() {
                 }
             />
 
-            <PhoneSync onLogOutside={(r) => setOutsideOpen({ phone: r.phone, personName: r.personName, callPrefill: r.callPrefill, extraBody: r.extraBody })} />
+            <PhoneSync
+                onFillKnown={(q) => {
+                    const callPrefill = { ...callPrefillFrom(q), callStatus: q.durationMins ? "CONNECTED" : "" };
+                    const banner = phoneBanner(q.callType === "INCOMING" ? "Incoming" : "Outgoing", q.calledAt, q.durationMins ? q.durationMins * 60 : 0);
+                    if (q.kind === "candidate" && q.personId) { setLogFor(q.personId); setLogExtra({ callPrefill, extra: { replacesCallId: q.id }, banner }); setLogOpen(true); }
+                    else setOutsideOpen({ personName: q.name, phone: q.phone, callPrefill, extraBody: { replacesCallId: q.id }, banner });
+                }}
+                onFillNew={(i) => setOutsideOpen({
+                    phone: i.phone, personName: i.match ? "" : i.contactName ?? "",
+                    callPrefill: { ...callPrefillFrom({ calledAt: i.calledAt, durationMins: i.durationSecs ? Math.max(1, Math.round(i.durationSecs / 60)) : null, callType: i.direction === "OUTGOING" ? "OUTGOING" : "INCOMING" }), callStatus: i.durationSecs > 0 ? "CONNECTED" : "NOT_ANSWERED" },
+                    extraBody: { phoneInboxId: i.id },
+                    banner: phoneBanner(i.direction === "OUTGOING" ? "Outgoing" : i.direction === "INCOMING" ? "Incoming" : "Missed", i.calledAt, i.durationSecs) + (i.match ? ` · Client contact: ${i.match.label}` : ""),
+                })}
+            />
 
             {/* Calls to make */}
             {toCall.length > 0 && (
@@ -141,14 +167,9 @@ function TaCallsPage() {
                 </SectionCard>
             )}
 
+            <h2 className="text-sm font-semibold text-neutral-900 pt-2">Call history</h2>
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex bg-neutral-100 p-1 rounded-xl border border-neutral-200/60">
-                    {([["database", "Candidates", Database], ["outside", "Outside contacts", Globe]] as const).map(([k, l, I]) => (
-                        <button key={k} type="button" onClick={() => setTab(k)} className={`px-4 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 ${tab === k ? "bg-white shadow-2xs text-neutral-900" : "text-neutral-500 hover:text-neutral-800"}`}>
-                            <I size={13} /> {l}
-                        </button>
-                    ))}
-                </div>
+                <p className="text-xs text-neutral-500">Candidates in the database and new numbers, together.</p>
                 <div className="flex flex-wrap items-center gap-2">
                     <select value={period} onChange={(e) => setPeriod(e.target.value as Period)} className={sel} aria-label="Period">
                         {PERIODS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -162,10 +183,6 @@ function TaCallsPage() {
                     )}
                 </div>
             </div>
-
-            {tab === "outside" ? (
-                <OutsideCallsLog manager={manager} range={range} onLog={(prefill, fromPhone) => setOutsideOpen({ ...prefill, ...fromPhone })} onUseDatabase={useDatabase} />
-            ) : (<>
 
             {/* Filters */}
             <div className="flex flex-wrap items-center gap-2 p-3 bg-white rounded-2xl border border-neutral-200/70">
@@ -187,7 +204,7 @@ function TaCallsPage() {
                 )}
                 <div className="relative flex-1 min-w-[200px]">
                     <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-                    <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search candidate, phone, job or outcome" className={`${sel} w-full pl-8`} />
+                    <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, phone, job or outcome" className={`${sel} w-full pl-8`} />
                 </div>
                 {filtersOn && (
                     <button type="button" onClick={() => { setQuick(""); setRecruiterId(""); setSearch(""); }} className="text-xs font-bold text-primary px-2">Clear</button>
@@ -225,7 +242,7 @@ function TaCallsPage() {
                             <thead>
                                 <tr className="text-left text-[10px] font-black uppercase tracking-wider text-neutral-400 border-b border-neutral-100">
                                     <th className="px-2 py-2">When</th>
-                                    <th className="px-2 py-2">Candidate</th>
+                                    <th className="px-2 py-2">Person</th>
                                     <th className="px-2 py-2">Job</th>
                                     <th className="px-2 py-2">Status</th>
                                     <th className="px-2 py-2">Notes</th>
@@ -243,8 +260,11 @@ function TaCallsPage() {
                                                 <p className="text-neutral-400">{new Date(c.calledAt).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}{c.durationMins ? ` · ${c.durationMins} min` : ""}</p>
                                             </td>
                                             <td className="px-2 py-2.5">
-                                                <Link href={`/ta/candidates/${c.candidateId}`} onClick={(e) => e.stopPropagation()} className="font-bold text-neutral-900 hover:text-primary">{c.candidateName}</Link>
+                                                {c.candidateId
+                                                    ? <Link href={`/ta/candidates/${c.candidateId}`} onClick={(e) => e.stopPropagation()} className="font-bold text-neutral-900 hover:text-primary">{c.candidateName}</Link>
+                                                    : <p className="font-bold text-neutral-900">{c.candidateName}</p>}
                                                 <p className="text-neutral-400">{c.candidatePhone}</p>
+                                                {c.kind === "outside" && <p className="text-[10px] font-semibold text-amber-700">{c.convertedCandidateId ? "Added to database" : `New number${c.source ? ` · ${callLabel(LEAD_SOURCES, c.source)}` : ""}`}</p>}
                                             </td>
                                             <td className="px-2 py-2.5 max-w-[180px]">
                                                 <p className="text-neutral-700 truncate">{c.jobTitle ?? <span className="text-neutral-400">General</span>}</p>
@@ -253,7 +273,7 @@ function TaCallsPage() {
                                             <td className="px-2 py-2.5 space-y-1">
                                                 <Badge value={c.callStatus} label={callLabel(CALL_STATUS, c.callStatus)} />
                                                 {c.candidateInterest && <div><Badge value={c.candidateInterest} label={callLabel(CALL_INTEREST, c.candidateInterest)} /></div>}
-                                                {c.fromPhone && <p className={`inline-flex items-center gap-1 text-[10px] font-semibold ${c.feedbackPending ? "text-amber-700" : "text-neutral-400"}`}><Smartphone size={10} /> {c.feedbackPending ? "From phone · add feedback" : "From phone"}</p>}
+                                                {c.fromPhone && <p className={`inline-flex items-center gap-1 text-[10px] font-semibold ${c.feedbackPending ? "text-amber-700" : "text-neutral-400"}`}><Smartphone size={10} /> {c.feedbackPending ? "From phone · result pending" : "From phone"}</p>}
                                             </td>
                                             <td className="px-2 py-2.5 max-w-[240px]">
                                                 <p className="text-neutral-700 line-clamp-2">{c.callOutcome || c.remarks}</p>
@@ -272,8 +292,6 @@ function TaCallsPage() {
                 )}
             </SectionCard>
 
-            </>)}
-
             {detail && (
                 <ModalShell title={`Call · ${detail.candidateName}`} onClose={() => setDetail(null)} wide>
                     <div className="space-y-4">
@@ -288,11 +306,23 @@ function TaCallsPage() {
                         </p>
                         <CallDetails c={detail} />
                         <div className="flex flex-wrap gap-2 pt-3 border-t border-neutral-100">
-                            <Link href={`/ta/candidates/${detail.candidateId}`} className="px-3 py-2 rounded-md border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50 flex items-center gap-1.5"><ExternalLink size={13} /> Candidate profile</Link>
-                            {detail.fromPhone && detail.feedbackPending && detail.recruiterId === user?.id && (
-                                <button type="button" onClick={() => { const d = detail; setLogFor(d.candidateId); setLogExtra({ callPrefill: callPrefillFrom(d), extra: { replacesCallId: d.id }, applicationId: d.applicationId ?? undefined }); setDetail(null); setLogOpen(true); }} className="px-3 py-2 rounded-md bg-amber-600 text-white text-xs font-medium flex items-center gap-1.5"><Smartphone size={13} /> Add feedback</button>
+                            {detail.candidateId && <Link href={`/ta/candidates/${detail.candidateId}`} className="px-3 py-2 rounded-md border border-neutral-200 text-xs font-medium text-neutral-700 hover:bg-neutral-50 flex items-center gap-1.5"><ExternalLink size={13} /> Candidate profile</Link>}
+                            {detail.kind === "outside" && !detail.convertedCandidateId && (
+                                <button type="button" onClick={() => { setAdding(detail as unknown as OutsideCall); setDetail(null); }} className="px-3 py-2 rounded-md border border-primary/30 text-primary text-xs font-medium hover:bg-primary/5 flex items-center gap-1.5"><UserPlus size={13} /> Add to database</button>
                             )}
-                            <button type="button" onClick={() => { setLogFor(detail.candidateId); setLogExtra(null); setDetail(null); setLogOpen(true); }} className="px-3 py-2 rounded-md bg-primary text-white text-xs font-medium flex items-center gap-1.5"><Phone size={13} /> Log another call</button>
+                            {detail.fromPhone && detail.feedbackPending && detail.recruiterId === user?.id && (
+                                <button type="button" onClick={() => {
+                                    const d = detail; const callPrefill = callPrefillFrom(d); const banner = phoneBanner(d.callType === "INCOMING" ? "Incoming" : "Outgoing", d.calledAt, (d.durationMins ?? 0) * 60);
+                                    setDetail(null);
+                                    if (d.kind === "outside") setOutsideOpen({ ...personOf(d), callPrefill, extraBody: { replacesCallId: d.id }, banner });
+                                    else { setLogFor(d.candidateId); setLogExtra({ callPrefill, extra: { replacesCallId: d.id }, applicationId: d.applicationId ?? undefined, banner }); setLogOpen(true); }
+                                }} className="px-3 py-2 rounded-md bg-amber-600 text-white text-xs font-medium flex items-center gap-1.5"><Smartphone size={13} /> Fill details</button>
+                            )}
+                            <button type="button" onClick={() => {
+                                const d = detail; setDetail(null); setLogExtra(null);
+                                if (d.kind === "outside" && !d.convertedCandidateId) setOutsideOpen(personOf(d));
+                                else { setLogFor(d.candidateId); setLogOpen(true); }
+                            }} className="px-3 py-2 rounded-md bg-primary text-white text-xs font-medium flex items-center gap-1.5"><Phone size={13} /> Log another call</button>
                         </div>
                     </div>
                 </ModalShell>
@@ -300,7 +330,8 @@ function TaCallsPage() {
 
             {logOpen && <LogCallDialog initialCandidateId={logFor} fromPhone={logExtra} onClose={() => { setLogOpen(false); setLogExtra(null); }}
                 onOutside={(term) => { setLogOpen(false); setOutsideOpen(/\d{6,}/.test(term.replace(/\D/g, "")) ? { phone: term } : { personName: term }); }} />}
-            {outsideOpen && (() => { const { callPrefill, extraBody, ...person } = outsideOpen; return <OutsideCallDialog prefill={person} callPrefill={callPrefill} extraBody={extraBody} onClose={() => setOutsideOpen(null)} onUseDatabase={useDatabase} />; })()}
+            {outsideOpen && (() => { const { callPrefill, extraBody, banner, ...person } = outsideOpen; return <OutsideCallDialog prefill={person} callPrefill={callPrefill} extraBody={extraBody} banner={banner} onClose={() => setOutsideOpen(null)} onUseDatabase={useDatabase} />; })()}
+            {adding && <AddToDatabaseDialog call={adding} onClose={() => setAdding(null)} />}
         </div>
     );
 }
@@ -308,7 +339,7 @@ function TaCallsPage() {
 /** Pick any candidate (search by name, phone, email or code), then log the call with full feedback. */
 function LogCallDialog({ initialCandidateId, onClose, onOutside, fromPhone }: {
     initialCandidateId: string | null; onClose: () => void; onOutside: (term: string) => void;
-    fromPhone?: { callPrefill: CallPrefill; extra: Record<string, unknown>; applicationId?: string } | null;
+    fromPhone?: { callPrefill: CallPrefill; extra: Record<string, unknown>; applicationId?: string; banner?: string } | null;
 }) {
     const [candidateId, setCandidateId] = useState<string | null>(initialCandidateId);
     const [term, setTerm] = useState("");
@@ -377,6 +408,7 @@ function LogCallDialog({ initialCandidateId, onClose, onOutside, fromPhone }: {
             ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
                     <div className="lg:col-span-3 space-y-3">
+                        {fromPhone?.banner && <PhoneBanner text={fromPhone.banner} />}
                         <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-neutral-50 border border-neutral-100 text-xs">
                             <div className="min-w-0">
                                 <p className="font-bold text-neutral-900">{cand.name}</p>
@@ -404,4 +436,8 @@ function LogCallDialog({ initialCandidateId, onClose, onOutside, fromPhone }: {
             )}
         </ModalShell>
     );
+}
+
+function PhoneBanner({ text }: { text: string }) {
+    return <p className="flex items-start gap-2 text-xs text-sky-900 bg-sky-50 border border-sky-200 rounded-lg px-3 py-2"><Smartphone size={14} className="shrink-0 mt-0.5" /> {text}</p>;
 }

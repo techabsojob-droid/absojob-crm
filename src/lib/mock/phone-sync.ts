@@ -9,7 +9,7 @@
 
 import { createHash, randomBytes, randomInt } from "crypto";
 import { nextTaskKey } from "@/lib/tasks";
-import { applications, callActivities, candidates, clients, externalCalls, tasks, users, addAudit, nextIds } from "./data";
+import { applications, callActivities, candidates, clients, externalCalls, jobs, tasks, users, addAudit, nextIds } from "./data";
 import { istDay, lastTen } from "@/lib/calls";
 import type { CallActivity, CallStatus, ExternalCallLog, PhoneDevice, PhoneInboxItem, PhoneSyncState, User } from "@/lib/types";
 
@@ -179,8 +179,10 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
             continue;
         }
 
-        // 3. A client contact or an unknown number: the recruiter decides
+        // 3. A client contact or an unknown number: the recruiter decides.
+        //    A number saved in the phone's contacts that the CRM doesn't know is personal: not kept.
         const client = clients.find((x) => x.orgId === u.orgId && lastTen(x.contactPhone) === p10);
+        if (!client && c.name && st.skipSavedContacts !== false) { out.skipped++; continue; }
         st.inbox.unshift({
             id: `pin-${randomBytes(4).toString("hex")}`, key, phone: c.number, contactName: c.name, calledAt, durationSecs: c.durationSecs,
             direction: directionOf(c.type), match: client ? { kind: "CLIENT", id: client.id, label: `${client.contactPerson} (${client.companyName})` } : null,
@@ -207,4 +209,45 @@ export function phoneInbox(u: User) {
         || externalCalls.some((x) => x.orgId === u.orgId && x.recruiterId === u.id && lastTen(x.phone) === p10 && Date.parse(x.createdAt) >= Date.now() - INBOX_DAYS * 86400000);
     st.inbox = st.inbox.filter((i) => !known(lastTen(i.phone)));
     return st.inbox;
+}
+
+/** Written by the phone sync itself (not yet touched by the recruiter). */
+const isAutoRemark = (r: string | null | undefined) => !!r && r.includes("(from phone)");
+
+/**
+ * Deletes everything the user's phone sent that they haven't worked on: the review list, calls logged by
+ * themselves without feedback, and missed-call reminders not yet done. Phones stay connected but only
+ * send calls made from now on.
+ */
+export function wipePhoneData(u: User) {
+    const st = phoneState(u);
+    const nowIso = new Date().toISOString();
+    const out = { review: st.inbox.length, calls: 0, reminders: 0 };
+    st.inbox = [];
+    const autoCalls = callActivities.filter((c) => c.recruiterId === u.id && c.fromPhone && isAutoRemark(c.remarks));
+    const taskIds = new Set(autoCalls.map((c) => c.followUpTaskId).filter(Boolean) as string[]);
+    for (const c of autoCalls) callActivities.splice(callActivities.indexOf(c), 1);
+    const autoOutside = externalCalls.filter((c) => c.recruiterId === u.id && c.fromPhone && isAutoRemark(c.remarks));
+    for (const c of autoOutside) externalCalls.splice(externalCalls.indexOf(c), 1);
+    out.calls = autoCalls.length + autoOutside.length;
+    for (const t of tasks.filter((t) => taskIds.has(t.id) && !t.completed)) { tasks.splice(tasks.indexOf(t), 1); out.reminders++; }
+    for (const d of st.devices) d.lastCallAt = nowIso;
+    addAudit({ orgId: u.orgId, actorUserId: u.id, actorRole: u.role, action: "PHONE_DATA_DELETED", entity: "User", entityId: u.id,
+        detail: `Deleted calls sent by their phone: ${out.calls} logged calls, ${out.review} numbers to check, ${out.reminders} reminders` });
+    return out;
+}
+
+/** The calls from the phone that still need a word from the recruiter, newest first. */
+export function phoneQueue(u: User) {
+    const job = (id: string | null | undefined) => (id ? jobs.find((j) => j.id === id)?.title ?? null : null);
+    const known = [
+        ...callActivities.filter((c) => c.recruiterId === u.id && c.fromPhone && c.feedbackPending).map((c) => {
+            const cand = candidates.find((x) => x.id === c.candidateId);
+            return { kind: "candidate" as const, id: c.id, personId: c.candidateId, name: cand?.name ?? "Candidate", phone: cand?.phone ?? "", job: job(c.jobId), calledAt: c.calledAt, durationMins: c.durationMins ?? null, callType: c.callType };
+        }),
+        ...externalCalls.filter((c) => c.recruiterId === u.id && c.fromPhone && c.feedbackPending).map((c) => ({
+            kind: "outside" as const, id: c.id, personId: null, name: c.personName, phone: c.phone, job: job(c.jobId), calledAt: c.calledAt, durationMins: c.durationMins ?? null, callType: c.callType,
+        })),
+    ];
+    return known.sort((a, b) => b.calledAt.localeCompare(a.calledAt));
 }

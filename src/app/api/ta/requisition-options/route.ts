@@ -11,6 +11,8 @@ const uniqCi = (xs: (string | null | undefined)[]) => {
     for (const x of xs) { const t = String(x ?? "").trim(); if (t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); }
     return [...m.values()].sort((a, b) => a.localeCompare(b));
 };
+/** "Other" always sits at the end of the list. */
+const otherLast = (xs: string[]) => [...xs.filter((x) => x.toLowerCase() !== "other"), ...xs.filter((x) => x.toLowerCase() === "other")];
 const topBy = (xs: string[], n: number) => {
     const count = new Map<string, { name: string; c: number }>();
     for (const x of xs) { const k = x.toLowerCase(); const e = count.get(k); if (e) e.c++; else count.set(k, { name: x, c: 1 }); }
@@ -56,7 +58,7 @@ export async function GET() {
                 },
             };
         }).sort((a, b) => a.name.localeCompare(b.name)),
-        departments: uniqCi([...DEFAULT_DEPARTMENTS, ...orgJobs.map((j) => j.department)]),
+        departments: otherLast(uniqCi([...DEFAULT_DEPARTMENTS, ...orgJobs.map((j) => j.department)])),
         recruiterTeams: uniqCi([...ta.map((u) => u.department), ...orgJobs.map((j) => j.recruiterTeam), ...candidates.filter(org).map((c) => c.ownership?.recruitmentTeam)]),
         recruiters: ta.filter((u) => u.role !== "SUPER_ADMIN").map((u) => ({ id: u.id, name: u.name, role: u.role, designation: u.designation ?? null, department: u.department ?? null })),
         managers: ta.filter((u) => u.role === "TA_MANAGER" || u.role === "SUPER_ADMIN").map((u) => ({ id: u.id, name: u.name, role: u.role })),

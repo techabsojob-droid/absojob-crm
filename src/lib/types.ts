@@ -76,6 +76,8 @@ export interface PhoneSyncState {
   devices: PhoneDevice[];
   pairing: { codeHash: string; expiresAt: string } | null;
   inbox: PhoneInboxItem[];
+  /** Calls with numbers saved in the phone's contacts (family, friends) are not kept unless the number is in the CRM. Default on. */
+  skipSavedContacts?: boolean;
 }
 
 // ─── Clients (companies whose positions we fill) ──────────────
@@ -222,6 +224,7 @@ export interface JobRequisition {
   id: string;
   requisitionCode?: string; // e.g. "REQ-2026-0001", unique per org
   clientRequisitionId?: string | null; // the client's own reference for this opening
+  channel?: string | null; // sales channel, e.g. "Bancassurance Channel · Banca NBFC" (SALES_CHANNELS)
   jobCategory?: JobCategory;
   requisitionType?: RequisitionType; // kept in step with vacancyType for older screens
   salaryType?: SalaryType; // unit the salary was entered in; salaryMin/MaxLpa always hold the LPA equivalent
