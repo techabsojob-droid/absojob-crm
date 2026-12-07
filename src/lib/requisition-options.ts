@@ -43,7 +43,7 @@ export const CONTRACT_TYPES = [
 export const DEFAULT_DEPARTMENTS = [
     "Sales & Business Development", "Sales", "Business Development", "Marketing", "Operations & Underwriting",
     "Human Resources", "HR Operations", "HR Talent Acquisition", "HR Compliance", "HR Business Partner",
-    "Training & Learning Development", "Finance & Accounts", "IT",
+    "Training & Learning Development", "Finance & Accounts", "IT", "Other",
 ] as const;
 
 /** Sales channels (insurance / BFSI clients). A sub-channel is stored as "Channel · Sub-channel". */
