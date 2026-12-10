@@ -20,6 +20,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import WorkspaceSwitcher from "./WorkspaceSwitcher";
 import type { UserRole } from "@/lib/types";
+import { navAllowed } from "@/lib/access";
 
 // ─── Interfaces ──────────────────────────────────────────────────────────────
 
@@ -757,7 +758,8 @@ export default function HrmisSidebar({
     }, []);
 
     // ─── Role-Based Filter ───────────────────────────────────────────────────
-    const userRole: UserRole = user?.role || "HR_ADMIN";
+    // In HR the person works as their HR role (HR Admin when the Super Admin granted them HR)
+    const userRole: UserRole = user?.sectionRoles?.HR ?? user?.role ?? "HR_ADMIN";
 
     const filteredSections = useMemo(() => {
         return HRMIS_SECTIONS.map((section) => {
@@ -766,6 +768,7 @@ export default function HrmisSidebar({
             }
             const visibleItems = section.items.filter((item) => {
                 if (userRole === "SUPER_ADMIN") return true;
+                if (!navAllowed(user, item.href)) return false;
                 if (item.roles && !item.roles.includes(userRole)) return false;
                 return true;
             });
@@ -775,7 +778,7 @@ export default function HrmisSidebar({
                 items: visibleItems,
             };
         }).filter(Boolean) as HrmisNavSection[];
-    }, [userRole]);
+    }, [userRole, user]);
 
     // ─── Flat Map of All Searchable Items for ⌘K ─────────────────────────────
     const allSearchableItems = useMemo(() => {

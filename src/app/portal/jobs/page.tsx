@@ -1,5 +1,6 @@
 "use client";
 
+import { experienceFits, experienceRangeText, salaryRangeText } from "@/lib/requisition-options";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Briefcase, MapPin, Search, IndianRupee, Users } from "lucide-react";
@@ -26,7 +27,7 @@ export default function PortalJobsPage() {
         const t = q.trim().toLowerCase();
         if (t && ![j.title, j.clientName ?? "", j.department, ...j.skills].some((x) => x.toLowerCase().includes(t))) return false;
         if (loc && j.location !== loc) return false;
-        if (exp && (Number(exp) < j.experienceMinYears || Number(exp) > j.experienceMaxYears)) return false;
+        if (exp && !experienceFits(Number(exp), j.experienceMinYears, j.experienceMaxYears)) return false;
         return true;
     });
 
@@ -49,7 +50,7 @@ export default function PortalJobsPage() {
                             </div>
                             <div className="text-xs text-neutral-600 space-y-1">
                                 <p className="flex items-center gap-1.5"><MapPin size={12} /> {j.location}{j.workMode ? ` · ${j.workMode.toLowerCase()}` : ""}</p>
-                                <p className="flex items-center gap-1.5"><Briefcase size={12} /> {j.experienceMinYears}–{j.experienceMaxYears} yrs · {j.salaryMinLpa}–{j.salaryMaxLpa} LPA</p>
+                                <p className="flex items-center gap-1.5"><Briefcase size={12} /> {experienceRangeText(j.experienceMinYears, j.experienceMaxYears)} · {salaryRangeText(j.salaryMinLpa, j.salaryMaxLpa)}</p>
                                 <p className="flex items-center gap-1.5"><Users size={12} /> {j.openings} opening(s){j.myReferrals ? ` · you referred ${j.myReferrals}` : ""}</p>
                             </div>
                             <div className="flex flex-wrap gap-1">{j.skills.slice(0, 5).map((s) => <span key={s} className="text-[10px] px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-600">{s}</span>)}</div>

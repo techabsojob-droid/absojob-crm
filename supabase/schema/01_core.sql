@@ -21,24 +21,36 @@ create table if not exists crm.organizations (
 
 -- Every login: admins, HR, finance, TA, field agents, employees. password_hash is NULL for seeded demo users (they use the demo password).
 create table if not exists crm.users (
-  id                    text not null,
-  org_id                text not null,
-  name                  text,
-  email                 text,
-  phone                 text,
-  role                  text, -- SUPER_ADMIN | TA_MANAGER | TA_RECRUITER | AGENT | EMPLOYEE | HR_ADMIN | FINANCE_ADMIN
-  status                text, -- ACTIVE | SUSPENDED | INVITED | EXITED
-  avatar_url            text,
-  department            text,
-  designation           text,
-  location              text,
-  reporting_to          text,
-  joined_at             timestamptz,
-  deactivated_at        timestamptz,
-  password_hash         text,
-  password_changed_at   timestamptz,
-  _extra                jsonb not null default '{}'::jsonb, -- values that don't fit a typed column (kept losslessly)
-  _position             double precision not null default 0, -- list order the app expects
+  id                       text not null,
+  org_id                   text not null,
+  name                     text,
+  email                    text,
+  phone                    text,
+  role                     text, -- SUPER_ADMIN | TA_MANAGER | TA_RECRUITER | AGENT | EMPLOYEE | HR_ADMIN | FINANCE_ADMIN
+  status                   text, -- ACTIVE | SUSPENDED | INVITED | EXITED
+  avatar_url               text,
+  department               text,
+  designation              text,
+  location                 text,
+  reporting_to             text,
+  joined_at                timestamptz,
+  deactivated_at           timestamptz,
+  workspace_access         text[],
+  page_access              text[],
+  password_hash            text,
+  password_changed_at      timestamptz,
+  sessions_revoked_at      timestamptz,
+  failed_login_attempts    numeric,
+  locked_until             text,
+  mfa_enabled              boolean,
+  mfa_secret_enc           text,
+  mfa_pending_secret_enc   text,
+  mail_address             text,
+  mail_pass_enc            text,
+  mail_verified_at         timestamptz,
+  phone_sync               jsonb,
+  _extra                   jsonb not null default '{}'::jsonb, -- values that don't fit a typed column (kept losslessly)
+  _position                double precision not null default 0, -- list order the app expects
   primary key (id)
 );
 

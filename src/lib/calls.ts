@@ -7,8 +7,8 @@ export const CALL_INTERESTS: CandidateInterest[] = ["INTERESTED", "NOT_INTERESTE
 export const EXTERNAL_SOURCES: ExternalLeadSource[] = ["NAUKRI", "LINKEDIN", "INDEED", "MONSTER", "SHINE", "APNA", "EXCEL_SHEET", "REFERENCE", "WALK_IN", "SOCIAL_MEDIA", "OTHER_PORTAL", "OTHER"];
 const RATINGS: CallRating[] = ["EXCELLENT", "GOOD", "MODERATE", "POOR"];
 const FIT: CallRoleFit[] = ["STRONG_FIT", "GOOD_FIT", "AVERAGE_FIT", "NOT_FIT"];
-const YNM: CallYesNoMaybe[] = ["YES", "NO", "MAYBE"];
-const ACTIONS: CallNextAction[] = ["SCHEDULE_TECH_INTERVIEW", "SCHEDULE_HR_INTERVIEW", "SHARE_WITH_CLIENT", "CALL_BACK", "SEND_JD", "FOLLOW_UP", "COLLECT_DOCUMENTS", "REJECT", "NO_ACTION"];
+export const YNM: CallYesNoMaybe[] = ["YES", "NO", "MAYBE"];
+export const ACTIONS: CallNextAction[] = ["SCHEDULE_TECH_INTERVIEW", "SCHEDULE_HR_INTERVIEW", "SHARE_WITH_CLIENT", "CALL_BACK", "SEND_JD", "FOLLOW_UP", "COLLECT_DOCUMENTS", "REJECT", "NO_ACTION"];
 const MAX_DURATION_MINS = 600;
 /** Default note for calls that didn't connect. */
 const STATUS_NOTE: Record<CallStatus, string> = {

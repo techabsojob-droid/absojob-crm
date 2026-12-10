@@ -93,7 +93,7 @@ export default function PhoneSync({ onFillKnown, onFillNew }: { onFillKnown: (q:
     return (
         <SectionCard
             title={total ? `Calls to update · ${total}` : "Calls from your phone"}
-            subtitle={total ? "Calls made from your phone. Candidates are matched from the CRM by number; press Fill details and add what happened." : "All done. New calls appear here by themselves after each call."}
+            subtitle={total ? "Calls made from your phone. Tap the result in one go, or open Full details (you can also just speak what happened)." : "All done. New calls appear here by themselves after each call."}
             action={
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                     {data.devices.map((d) => (
@@ -108,7 +108,7 @@ export default function PhoneSync({ onFillKnown, onFillNew }: { onFillKnown: (q:
             {rows.length > 0 && (
                 <ul className="divide-y divide-neutral-100">
                     {shown.map((r) => r.t === "known"
-                        ? <KnownRow key={r.q.id} q={r.q} onFill={() => onFillKnown(r.q)} />
+                        ? <KnownRow key={r.q.id} q={r.q} busy={busy} onFill={() => onFillKnown(r.q)} onQuick={(outcome) => post.mutate({ action: "quick", id: r.q.id, outcome }, { onSuccess: (x) => toast.success(`Saved for ${r.q.name}${(x as { followUpDate?: string }).followUpDate ? " · reminder set" : ""}`) })} />
                         : <NewRow key={r.i.id} i={r.i} busy={busy} onFill={() => onFillNew(r.i)} onIgnore={(personal) => post.mutate({ action: "ignore", ...(personal ? { phone: r.i.phone } : { id: r.i.id }) })} />)}
                 </ul>
             )}
@@ -146,7 +146,14 @@ export default function PhoneSync({ onFillKnown, onFillNew }: { onFillKnown: (q:
 }
 
 /** A call with someone the CRM knows (logged by itself): open the log form to fill it in. */
-function KnownRow({ q, onFill }: { q: QueueItem; onFill: () => void }) {
+const QUICK = [
+    { id: "INTERESTED", label: "Interested", cls: "text-emerald-700 border-emerald-200 hover:bg-emerald-50" },
+    { id: "MAYBE", label: "Maybe", cls: "text-neutral-700 border-neutral-200 hover:bg-neutral-50" },
+    { id: "NOT_INTERESTED", label: "Not interested", cls: "text-red-700 border-red-200 hover:bg-red-50" },
+    { id: "CALL_BACK", label: "Call back", cls: "text-navy border-navy/20 hover:bg-navy/5" },
+] as const;
+
+function KnownRow({ q, busy, onFill, onQuick }: { q: QueueItem; busy: boolean; onFill: () => void; onQuick: (outcome: string) => void }) {
     const d = q.callType === "INCOMING" ? DIR.INCOMING : DIR.OUTGOING;
     return (
         <li className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -156,7 +163,13 @@ function KnownRow({ q, onFill }: { q: QueueItem; onFill: () => void }) {
                     <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-semibold">{q.kind === "candidate" ? "In database" : "Called before"}</span>
                     <span className="block text-neutral-500">{q.phone} · {d.label} · {when(q.calledAt)}{q.durationMins ? ` · ${q.durationMins} min` : ""}{q.job ? ` · ${q.job}` : ""}</span></p>
             </div>
-            <button type="button" onClick={onFill} className="h-8 px-3 rounded-md bg-primary text-white font-medium">Fill details</button>
+            <div className="flex flex-wrap items-center gap-1.5">
+                {QUICK.map((o) => (
+                    <button key={o.id} type="button" disabled={busy} onClick={() => onQuick(o.id)} title="Save in one tap (sets a reminder where it makes sense)"
+                        className={`h-8 px-2.5 rounded-md border bg-white font-medium disabled:opacity-50 ${o.cls}`}>{o.label}</button>
+                ))}
+                <button type="button" onClick={onFill} className="h-8 px-3 rounded-md bg-primary text-white font-medium">Full details</button>
+            </div>
         </li>
     );
 }
@@ -226,7 +239,7 @@ function ConnectPhone({ apkUrl, serverUrl, devices, onClose }: { apkUrl: string 
                 </div></li>
             </ol>
             <p className="mt-4 text-[11px] text-neutral-500 border-t border-neutral-100 pt-3">
-                The app sends only call details (number, time, length, direction), never recordings or messages. Numbers saved in your phone&apos;s contacts (family, friends) and colleagues are skipped unless the CRM knows them. New numbers you don&apos;t log are deleted after 14 days.
+                Only calls made after you connect are sent. The app sends call details (number, time, length, direction) and, if you allow it, where the phone was when the call ended. Never recordings or messages. Numbers saved in your phone&apos;s contacts (family, friends) and colleagues are skipped unless the CRM knows them. New numbers you don&apos;t log are deleted after 14 days.
             </p>
         </ModalShell>
     );

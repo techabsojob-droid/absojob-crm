@@ -8,7 +8,7 @@ export interface TableDef { key: string; table: string; kind: "rows" | "orgMap";
 export const DB_SCHEMA = "crm";
 
 // Orders column maps when old and new code share one dev server (hot reload)
-export const REGISTRY_GENERATED_AT = "2026-11-09T21:22:56.367Z";
+export const REGISTRY_GENERATED_AT = "2026-12-10T23:43:03.044Z";
 
 export const TABLES: TableDef[] = [
     {
@@ -143,6 +143,18 @@ export const TABLES: TableDef[] = [
                 "type": "timestamptz"
             },
             {
+                "field": "workspaceAccess",
+                "column": "workspace_access",
+                "type": "text[]",
+                "omitIfNull": true
+            },
+            {
+                "field": "pageAccess",
+                "column": "page_access",
+                "type": "text[]",
+                "omitIfNull": true
+            },
+            {
                 "field": "passwordHash",
                 "column": "password_hash",
                 "type": "text",
@@ -152,6 +164,66 @@ export const TABLES: TableDef[] = [
                 "field": "passwordChangedAt",
                 "column": "password_changed_at",
                 "type": "timestamptz",
+                "omitIfNull": true
+            },
+            {
+                "field": "sessionsRevokedAt",
+                "column": "sessions_revoked_at",
+                "type": "timestamptz",
+                "omitIfNull": true
+            },
+            {
+                "field": "failedLoginAttempts",
+                "column": "failed_login_attempts",
+                "type": "numeric",
+                "omitIfNull": true
+            },
+            {
+                "field": "lockedUntil",
+                "column": "locked_until",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "mfaEnabled",
+                "column": "mfa_enabled",
+                "type": "boolean",
+                "omitIfNull": true
+            },
+            {
+                "field": "mfaSecretEnc",
+                "column": "mfa_secret_enc",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "mfaPendingSecretEnc",
+                "column": "mfa_pending_secret_enc",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "mailAddress",
+                "column": "mail_address",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "mailPassEnc",
+                "column": "mail_pass_enc",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "mailVerifiedAt",
+                "column": "mail_verified_at",
+                "type": "timestamptz",
+                "omitIfNull": true
+            },
+            {
+                "field": "phoneSync",
+                "column": "phone_sync",
+                "type": "jsonb",
                 "omitIfNull": true
             }
         ]
@@ -495,6 +567,12 @@ export const TABLES: TableDef[] = [
                 "type": "text"
             },
             {
+                "field": "sourceEmail",
+                "column": "source_email",
+                "type": "jsonb",
+                "omitIfNull": true
+            },
+            {
                 "field": "requisitionCode",
                 "column": "requisition_code",
                 "type": "text",
@@ -503,6 +581,12 @@ export const TABLES: TableDef[] = [
             {
                 "field": "clientRequisitionId",
                 "column": "client_requisition_id",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "channel",
+                "column": "channel",
                 "type": "text",
                 "omitIfNull": true
             },
@@ -618,6 +702,12 @@ export const TABLES: TableDef[] = [
                 "field": "locationPincode",
                 "column": "location_pincode",
                 "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "locations",
+                "column": "locations",
+                "type": "jsonb",
                 "omitIfNull": true
             },
             {
@@ -829,6 +919,30 @@ export const TABLES: TableDef[] = [
                 "field": "publishedById",
                 "column": "published_by_id",
                 "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "applyToken",
+                "column": "apply_token",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "applyLinkOff",
+                "column": "apply_link_off",
+                "type": "boolean",
+                "omitIfNull": true
+            },
+            {
+                "field": "applyShowClient",
+                "column": "apply_show_client",
+                "type": "boolean",
+                "omitIfNull": true
+            },
+            {
+                "field": "trackerLog",
+                "column": "tracker_log",
+                "type": "jsonb",
                 "omitIfNull": true
             },
             {
@@ -1594,6 +1708,12 @@ export const TABLES: TableDef[] = [
                 "type": "date"
             },
             {
+                "field": "appliedVia",
+                "column": "applied_via",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
                 "field": "createdAt",
                 "column": "created_at",
                 "type": "timestamptz"
@@ -1771,6 +1891,30 @@ export const TABLES: TableDef[] = [
                 "field": "recordingUrl",
                 "column": "recording_url",
                 "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "fromPhone",
+                "column": "from_phone",
+                "type": "boolean",
+                "omitIfNull": true
+            },
+            {
+                "field": "phoneCallKey",
+                "column": "phone_call_key",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "feedbackPending",
+                "column": "feedback_pending",
+                "type": "boolean",
+                "omitIfNull": true
+            },
+            {
+                "field": "phoneLocation",
+                "column": "phone_location",
+                "type": "jsonb",
                 "omitIfNull": true
             },
             {
@@ -2046,6 +2190,30 @@ export const TABLES: TableDef[] = [
                 "field": "callOutcome",
                 "column": "call_outcome",
                 "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "fromPhone",
+                "column": "from_phone",
+                "type": "boolean",
+                "omitIfNull": true
+            },
+            {
+                "field": "phoneCallKey",
+                "column": "phone_call_key",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "feedbackPending",
+                "column": "feedback_pending",
+                "type": "boolean",
+                "omitIfNull": true
+            },
+            {
+                "field": "phoneLocation",
+                "column": "phone_location",
+                "type": "jsonb",
                 "omitIfNull": true
             },
             {
@@ -2358,6 +2526,30 @@ export const TABLES: TableDef[] = [
             {
                 "field": "notes",
                 "column": "notes",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "employeeCode",
+                "column": "employee_code",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "workLocation",
+                "column": "work_location",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "grade",
+                "column": "grade",
+                "type": "text",
+                "omitIfNull": true
+            },
+            {
+                "field": "employeeType",
+                "column": "employee_type",
                 "type": "text",
                 "omitIfNull": true
             },
@@ -3918,6 +4110,12 @@ export const TABLES: TableDef[] = [
                 "field": "workedOnOffDay",
                 "column": "worked_on_off_day",
                 "type": "boolean",
+                "omitIfNull": true
+            },
+            {
+                "field": "breaks",
+                "column": "breaks",
+                "type": "jsonb",
                 "omitIfNull": true
             }
         ]

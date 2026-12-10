@@ -3,6 +3,7 @@
 // job header, details grid and job description. `internal: false` drops everything a
 // partner or employee shouldn't see (who created it, team contacts, hiring progress).
 
+import { jobLocations } from "@/lib/job-locations";
 import type { JobRequisition } from "@/lib/types";
 import { applications, clients, users } from "./data";
 
@@ -61,7 +62,10 @@ export function jobOverviewFor(j: JobRequisition, opts: { internal: boolean }): 
     const addr = j.officeAddress ?? null;
     const branch = [addr?.building, addr?.street, j.locationLocality].filter(Boolean).join(", ");
     const place = j.location || [j.city, j.locationState].filter(Boolean).join(", ") || (j.workMode === "REMOTE" ? "Remote" : "—");
-    const location = j.locationState && !place.includes(j.locationState) ? `${place}, ${j.locationState}` : place;
+    // Several places: name the state only when they are all in one
+    const states = new Set(jobLocations(j).map((l) => l.state).filter(Boolean));
+    const state = states.size > 1 ? null : j.locationState;
+    const location = state && !place.includes(state) ? `${place}, ${state}` : place;
 
     // "Must haves" = experience + primary skills + certifications/languages the requisition asks for
     const mustHaves = [

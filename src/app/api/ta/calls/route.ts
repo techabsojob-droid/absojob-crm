@@ -183,7 +183,7 @@ export async function POST(request: Request) {
         ...parsed.call,
         followUpTaskId: null,
         createdAt: now,
-        ...(replaces ? { fromPhone: true, phoneCallKey: replaces.phoneCallKey ?? null, feedbackPending: false } : {}),
+        ...(replaces ? { fromPhone: true, phoneCallKey: replaces.phoneCallKey ?? null, feedbackPending: false, phoneLocation: replaces.phoneLocation ?? null } : {}),
     };
     if (replaces) callActivities.splice(callActivities.indexOf(replaces), 1);
 

@@ -3,7 +3,6 @@ import { requireRole } from "@/lib/mock/server";
 import { announcements, users, addAudit, addNotification } from "@/lib/mock/data";
 import { isAnnouncementFor } from "@/lib/mock/hr";
 import type { Announcement } from "@/lib/types";
-
 const PUBLISHERS = ["SUPER_ADMIN", "HR_ADMIN"];
 const AUDIENCES = ["ALL", "TA", "AGENTS", "EMPLOYEES"];
 

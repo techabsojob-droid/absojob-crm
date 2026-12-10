@@ -16,7 +16,7 @@ const HINT: Record<Workspace, string> = {
     PORTAL: "Your own profile, leave and payslips",
 };
 
-const homeOf = (ws: Workspace) => `${WORKSPACE_PREFIX[ws]}/dashboard`;
+const defaultHome = (ws: Workspace) => `${WORKSPACE_PREFIX[ws]}/dashboard`;
 
 /**
  * Sits under the sidebar brand for anyone with more than one workspace.
@@ -26,6 +26,7 @@ const homeOf = (ws: Workspace) => `${WORKSPACE_PREFIX[ws]}/dashboard`;
 export default function WorkspaceSwitcher({ narrow = false }: { narrow?: boolean }) {
     const { user } = useAuth();
     const pathname = usePathname() ?? "";
+    const homeOf = (w: Workspace) => user?.sectionHomes?.[w] ?? defaultHome(w);
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
 
@@ -40,11 +41,11 @@ export default function WorkspaceSwitcher({ narrow = false }: { narrow?: boolean
     }, [open]);
 
     if (!user?.role) return null;
-    const list = workspacesFor(user.role);
+    const list = user.workspaces ?? workspacesFor(user.role);
     if (list.length < 2) return null;
 
     const current = workspaceOfPath(pathname);
-    const home = workspaceOfPath(roleHome(user.role));
+    const home = workspaceOfPath(user.home ?? roleHome(user.role));
     const away = !!current && !!home && current !== home;
 
     if (narrow) {

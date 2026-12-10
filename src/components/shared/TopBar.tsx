@@ -13,7 +13,7 @@ import { CommandPalette } from "@/components/shared/CommandPalette";
 import { NotificationBell } from "@/components/shared/NotificationBell";
 import { activeHref, ROLE_LABEL, type NavGroup } from "@/components/shared/Sidebar";
 
-const homeOf = (ws: Workspace) => `${WORKSPACE_PREFIX[ws]}/dashboard`;
+const defaultHome = (ws: Workspace) => `${WORKSPACE_PREFIX[ws]}/dashboard`;
 const SUB_LABEL: Record<string, string> = { new: "New", edit: "Edit", print: "Print" };
 
 interface TopBarProps {
@@ -28,6 +28,8 @@ interface TopBarProps {
 /** Workspace › section › sub-page, derived from the URL and the workspace navigation. */
 function Breadcrumbs({ groups }: { groups?: NavGroup[] }) {
     const pathname = usePathname() ?? "";
+    const { user } = useAuth();
+    const homeOf = (w: Workspace) => user?.sectionHomes?.[w] ?? defaultHome(w);
     const ws = workspaceOfPath(pathname);
     if (!ws) return null;
     const flat = (groups ?? []).flatMap((g) => g.items);
@@ -91,8 +93,9 @@ function CreateMenu() {
 
 export default function TopBar({ action, groups, onMenu }: TopBarProps) {
     const { user, logout } = useAuth();
+    const homeOf = (w: Workspace) => user?.sectionHomes?.[w] ?? defaultHome(w);
     const pathname = usePathname();
-    const workspaces = user?.role ? workspacesFor(user.role).map((ws) => ({ label: WORKSPACE_LABEL[ws], href: homeOf(ws), prefix: WORKSPACE_PREFIX[ws] })) : [];
+    const workspaces = user?.role ? (user.workspaces ?? workspacesFor(user.role)).map((ws) => ({ label: WORKSPACE_LABEL[ws], href: homeOf(ws), prefix: WORKSPACE_PREFIX[ws] })) : [];
     const [profileOpen, setProfileOpen] = useState(false);
     const [pwOpen, setPwOpen] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(false);
@@ -129,7 +132,7 @@ export default function TopBar({ action, groups, onMenu }: TopBarProps) {
                 <span className="hidden md:block xl:max-2xl:hidden flex-1 text-left">Search records…</span>
                 <kbd className="hidden md:block xl:max-2xl:hidden text-[10px] font-medium text-neutral-400 border border-neutral-200 bg-white rounded px-1">⌘K</kbd>
             </button>
-            <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} role={user?.role} />
+            <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} role={user?.role} workspaces={user?.workspaces} pageAccess={user?.pageAccess} />
 
             {action}
             <CreateMenu />

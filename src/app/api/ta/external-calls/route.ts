@@ -185,7 +185,7 @@ export async function POST(request: Request) {
         convertedCandidateId: null,
         convertedAt: null,
         createdAt: now,
-        ...(replaces || fromInbox ? { fromPhone: true, phoneCallKey: replaces?.phoneCallKey ?? fromInbox?.key ?? null, feedbackPending: false } : {}),
+        ...(replaces || fromInbox ? { fromPhone: true, phoneCallKey: replaces?.phoneCallKey ?? fromInbox?.key ?? null, feedbackPending: false, phoneLocation: replaces?.phoneLocation ?? fromInbox?.phoneLocation ?? null } : {}),
     };
     if (replaces) externalCalls.splice(externalCalls.indexOf(replaces), 1);
     if (fromInbox && me.phoneSync) me.phoneSync.inbox = inbox.filter((i) => i !== fromInbox);

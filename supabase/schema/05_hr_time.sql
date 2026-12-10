@@ -16,6 +16,7 @@ create table if not exists crm.attendance_records (
   mode                text, -- WFH | OFFICE
   late_by_minutes     numeric,
   worked_on_off_day   boolean,
+  breaks              jsonb,
   _extra              jsonb not null default '{}'::jsonb, -- values that don't fit a typed column (kept losslessly)
   _position           double precision not null default 0, -- list order the app expects
   primary key (id)

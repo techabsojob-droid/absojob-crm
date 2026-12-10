@@ -4,11 +4,12 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
     Phone, PhoneIncoming, PhoneOutgoing, CalendarClock, ChevronDown, ExternalLink, Star,
-    PhoneOff, PhoneMissed, Ban, Clock3, CircleSlash, ThumbsUp, ThumbsDown, HelpCircle,
+    PhoneOff, PhoneMissed, Ban, Clock3, CircleSlash, ThumbsUp, ThumbsDown, HelpCircle, MapPin,
 } from "lucide-react";
 import { SectionCard, Badge, ModalShell } from "@/components/shared/ui";
 import { ago, inputCls, useAct } from "@/components/finance/kit";
 import { api } from "@/lib/api";
+import { CallSmartFill, type CallNotesFill } from "@/components/ta/CallSmartFill";
 
 export interface Call {
     id: string; candidateId: string; applicationId: string | null; jobTitle: string | null; clientName?: string | null; recruiterName: string;
@@ -22,6 +23,7 @@ export interface Call {
     offerInHand?: boolean | null; offerInHandCtcLpa?: number | null; willingToRelocate?: string | null;
     currentLocation?: string | null; interviewAvailability?: string | null; recordingUrl?: string | null;
     fromPhone?: boolean; feedbackPending?: boolean; recruiterId?: string;
+    phoneLocation?: { lat: number; lng: number; accuracyM?: number | null; place?: string | null } | null;
 }
 export interface CallAppOption { id: string; jobTitle: string; clientName?: string | null; stage: string }
 export interface CallCandidateDefaults { currentCtcLpa?: number; expectedCtcLpa?: number; noticePeriodDays?: number; location?: string }
@@ -205,6 +207,34 @@ export function CallForm({ candidateId, applications = [], defaultApplicationId,
         const days = RETRY_DAYS[st];
         setF({ ...f, callStatus: st, nextAction: days == null ? "NO_ACTION" : "CALL_BACK", followUpDate: days == null ? "" : localDate(days) });
     };
+    // Notes read by the AI: fill what it found, keep what the phone already knows (time, length, connected or not)
+    const applyAi = (a: CallNotesFill) => {
+        setF((p) => {
+            const n = { ...p };
+            const put = (k: keyof FormState, v: string | number | undefined) => { if (v !== undefined && v !== null && String(v) !== "") n[k] = String(v); };
+            if (!callPrefill?.callStatus) put("callStatus", a.callStatus);
+            const conn = n.callStatus === "CONNECTED";
+            if (conn) put("candidateInterest", a.candidateInterest);
+            put("remarks", a.remarks); put("callOutcome", a.callOutcome);
+            put("currentCtcLpa", a.currentCtcLpa); put("expectedCtcLpa", a.expectedCtcLpa); put("noticePeriodDays", a.noticePeriodDays);
+            if (!callPrefill?.durationMins) put("durationMins", a.durationMins);
+            put("currentLocation", a.currentLocation); put("reasonForJobChange", a.reasonForJobChange); put("interviewAvailability", a.interviewAvailability);
+            if (a.offerInHand !== undefined) n.offerInHand = a.offerInHand ? "YES" : "NO";
+            put("offerInHandCtcLpa", a.offerInHandCtcLpa); put("willingToRelocate", a.willingToRelocate);
+            if (a.skillsAssessed?.length) n.skillsAssessed = a.skillsAssessed.join(", ");
+            put("strengths", a.strengths); put("concerns", a.concerns); put("screeningFeedback", a.screeningFeedback);
+            if (a.nextAction) { n.nextAction = a.nextAction; n.followUpDate = a.followUpDate ?? (NEEDS_DATE.includes(a.nextAction) ? localDate(1) : ""); }
+            else if (a.followUpDate) { n.followUpDate = a.followUpDate; n.nextAction = conn ? "FOLLOW_UP" : "CALL_BACK"; }
+            else if (n.callStatus && !conn && !n.nextAction) {
+                const days = RETRY_DAYS[n.callStatus];
+                n.nextAction = days == null ? "NO_ACTION" : "CALL_BACK"; n.followUpDate = days == null ? "" : localDate(days);
+            }
+            return n;
+        });
+        if (a.skillsAssessed?.length || a.strengths || a.concerns || a.screeningFeedback || a.reasonForJobChange || a.offerInHand !== undefined || a.interviewAvailability || a.willingToRelocate) setMore(true);
+    };
+    const aiContext = [applications.find((a) => a.id === appId)?.jobTitle && `job: ${applications.find((a) => a.id === appId)?.jobTitle}`, callPrefill?.durationMins && `talked ${callPrefill.durationMins} min`].filter(Boolean).join(", ");
+
     const pickNext = (a: string) => setF({ ...f, nextAction: a, followUpDate: ["REJECT", "NO_ACTION", ""].includes(a) ? "" : f.followUpDate || (NEEDS_DATE.includes(a) ? localDate(1) : "") });
 
     const missing = !f.callStatus ? "Choose what happened on the call"
@@ -247,6 +277,9 @@ export function CallForm({ candidateId, applications = [], defaultApplicationId,
                     </select>
                 </label>
             )}
+
+            {/* 0. Say it in your words: AI fills the rest */}
+            <CallSmartFill context={aiContext} onFill={applyAi} />
 
             {/* 1. What happened */}
             <div className="space-y-2">
@@ -440,8 +473,21 @@ export function CallDetails({ c }: { c: Call }) {
                     {[c.nextAction && label(CALL_NEXT_ACTION, c.nextAction), c.followUpDate && `follow up ${c.followUpDate}`].filter(Boolean).join(" · ")}
                 </p>
             )}
+            {c.phoneLocation && <CallPlace g={c.phoneLocation} />}
             {c.recordingUrl && <a href={c.recordingUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-primary font-semibold hover:underline"><ExternalLink size={11} /> Call recording</a>}
         </div>
+    );
+}
+
+/** Where the recruiter's phone was when the call ended, with a map link. */
+export function CallPlace({ g, compact }: { g: NonNullable<Call["phoneLocation"]>; compact?: boolean }) {
+    const where = g.place || `${g.lat.toFixed(4)}, ${g.lng.toFixed(4)}`;
+    return (
+        <a href={`https://www.google.com/maps?q=${g.lat},${g.lng}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}
+            title={g.accuracyM ? `Within about ${g.accuracyM} m` : undefined}
+            className={`inline-flex items-center gap-1 text-sky-700 hover:underline ${compact ? "text-[10px]" : "font-semibold"}`}>
+            <MapPin size={compact ? 10 : 11} /> {compact ? where : `Phone was at ${where}`}
+        </a>
     );
 }
 

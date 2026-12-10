@@ -8,13 +8,15 @@ import { toast } from "sonner";
 import { AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronRight, FileText, Loader2, Pencil, Save, Send } from "lucide-react";
 import { ModalShell } from "@/components/shared/ui";
 import { api } from "@/lib/api";
-import type { JobRequisition } from "@/lib/types";
+import type { JobRequisition, JobSourceEmail } from "@/lib/types";
 import {
     BILLING_TYPES, CONTRACT_TYPES, DEFAULT_INTERVIEW_ROUNDS, EMPLOYMENT_TYPES, HIRING_REASONS, JOB_CATEGORIES, JOINING_TIMELINES, NOTICE_PERIODS,
     PRIORITIES, QUALIFICATIONS, REQUISITION_TYPES, SALARY_TYPES, SALES_CHANNELS, WORK_MODES, optLabel, requisitionStatusLabel, salaryUnit, toLpa,
 } from "@/lib/requisition-options";
 import { Combobox, Field, inputCls, RichText, RichTextEditor, RoundsEditor, Section, TagInput, textareaCls, Toggle, type Option } from "./controls";
-import { EMPTY_LOCATION, IndiaLocationPicker, locationSummary, type LocationValue } from "./IndiaLocationPicker";
+import { EMPTY_LOCATION, locationSummary } from "./IndiaLocationPicker";
+import { MultiLocationPicker } from "./MultiLocationPicker";
+import { EMPTY_LOCATION_FIELDS, checkEntries, entriesOf, fieldsFromJob, fieldsOf, locationsPayload, type LocationFormFields } from "./location-fields";
 
 // ─── Types ────────────────────────────────────────────────────
 interface Contact { name: string; email: string; phone: string; source: string }
@@ -27,7 +29,9 @@ interface Options {
     skillSuggestions: string[]; certificationSuggestions: string[]; hiringManagers: string[];
 }
 type Office = { building: string; floor: string; street: string; landmark: string };
-type F = LocationValue & {
+/** Every field of the requisition form (also used by Quick Create to hand its values over). */
+export type RequisitionFormValues = F;
+type F = LocationFormFields & {
     title: string; clientId: string; clientRequisitionId: string; department: string; channel: string; jobCategory: string; employmentType: string; requisitionType: string; replacementFor: string;
     openings: string; priority: string;
     experienceMinYears: string; experienceMaxYears: string; salaryType: string; salaryAmountMin: string; salaryAmountMax: string; noticePeriodPreference: string; joiningPreference: string;
@@ -39,10 +43,10 @@ type F = LocationValue & {
     clientContactName: string; clientContactEmail: string; clientContactPhone: string; billingType: string; placementFeePct: string; contractType: string;
     replacementGuaranteeDays: string; commercialNotes: string;
 };
-type Errors = Partial<Record<keyof F | "officeAddress", string>>;
+type Errors = Partial<Record<keyof F | "officeAddress" | "locations", string>>;
 
 const EMPTY: F = {
-    ...EMPTY_LOCATION,
+    ...EMPTY_LOCATION, ...EMPTY_LOCATION_FIELDS,
     title: "", clientId: "", clientRequisitionId: "", department: "", channel: "", jobCategory: "", employmentType: "FULL_TIME", requisitionType: "NEW_POSITION", replacementFor: "",
     openings: "1", priority: "MEDIUM",
     experienceMinYears: "", experienceMaxYears: "", salaryType: "ANNUAL_CTC", salaryAmountMin: "", salaryAmountMax: "", noticePeriodPreference: "", joiningPreference: "",
@@ -61,10 +65,10 @@ const STEPS = [
     { key: "commercial", title: "Commercial Details", short: "Commercial" },
     { key: "review", title: "Review & Submit", short: "Review" },
 ] as const;
-const STEP_FIELDS: (keyof F | "officeAddress")[][] = [
+const STEP_FIELDS: (keyof F | "officeAddress" | "locations")[][] = [
     ["title", "clientId", "clientRequisitionId", "department", "channel", "jobCategory", "employmentType", "requisitionType", "replacementFor", "openings", "priority"],
     ["experienceMinYears", "experienceMaxYears", "salaryType", "salaryAmountMin", "salaryAmountMax", "noticePeriodPreference", "joiningPreference", "skills", "preferredSkills", "minimumQualification", "preferredQualification", "certifications", "descriptionHtml", "responsibilitiesHtml", "additionalRequirements"],
-    ["workMode", "locationStateCode", "locationDistrictId", "locationCityId", "locationLocality", "locationPincode", "officeAddress", "remoteLocationPreference"],
+    ["workMode", "locationStateCode", "locationDistrictId", "locationCityId", "locationLocality", "locationPincode", "locations", "moreLocations", "officeAddress", "remoteLocationPreference"],
     ["primaryRecruiterId", "assignedTas", "hiringManagerName", "accountManagerId", "recruiterTeam", "targetCloseDate", "targetJoiningDate", "interviewRounds", "hiringReason", "internalNotes"],
     ["clientContactName", "clientContactEmail", "clientContactPhone", "billingType", "placementFeePct", "contractType", "replacementGuaranteeDays", "commercialNotes"],
     [],
@@ -73,10 +77,10 @@ const STEP_FIELDS: (keyof F | "officeAddress")[][] = [
 const todayIst = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(s);
 const isIndianPhone = (s: string) => { const d = s.replace(/[\s\-().]/g, ""); return /^(\+91|91|0)?[6-9]\d{9}$/.test(d) || /^0\d{2,4}\d{6,8}$/.test(d); };
-const textOf = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const plainToHtml = (s: string) => s.split(/\n{2,}/).map((p) => `<p>${escapeHtml(p).replace(/\n/g, "<br>")}</p>`).join("");
 const s = (v: unknown) => (v == null ? "" : String(v));
+const pos = (v: unknown) => (typeof v === "number" && v > 0 ? String(v) : "");
 
 /** Client-side mirror of the server rules, for instant inline messages. The server re-checks everything. */
 function validate(f: F, step: number, opts: { strict: boolean; isManager: boolean; existingClose?: string | null; creditHold?: boolean }): Errors {
@@ -87,8 +91,6 @@ function validate(f: F, step: number, opts: { strict: boolean; isManager: boolea
         if (!f.title.trim()) e.title = "Job title is required";
         if (!f.clientId) e.clientId = "Select a client";
         else if (opts.creditHold) e.clientId = "This client is on credit hold — finance must clear it first";
-        req("department", !!f.department.trim(), "Department is required");
-        req("jobCategory", !!f.jobCategory, "Job category is required");
         req("employmentType", !!f.employmentType, "Employment type is required");
         req("requisitionType", !!f.requisitionType, "Requisition type is required");
         if ((f.requisitionType === "REPLACEMENT" || f.requisitionType === "BACKFILL")) req("replacementFor", !!f.replacementFor.trim(), "Name the employee being replaced");
@@ -99,40 +101,25 @@ function validate(f: F, step: number, opts: { strict: boolean; isManager: boolea
     }
     if (step === 1) {
         const mn = num(f.experienceMinYears), mx = num(f.experienceMaxYears);
-        if (mn === null) req("experienceMinYears", false, "Minimum experience is required"); else if (mn < 0 || mn > 50) e.experienceMinYears = "0–50 years";
-        if (mx === null) req("experienceMaxYears", false, "Maximum experience is required"); else if (mx < 0 || mx > 50) e.experienceMaxYears = "0–50 years";
+        if (mn !== null && (mn < 0 || mn > 50)) e.experienceMinYears = "0–50 years";
+        if (mx !== null && (mx < 0 || mx > 50)) e.experienceMaxYears = "0–50 years";
         if (mn !== null && mx !== null && mn > mx) e.experienceMaxYears = "Maximum experience must be at least the minimum";
         const a = num(f.salaryAmountMin), b = num(f.salaryAmountMax);
-        if (a === null) req("salaryAmountMin", false, "Minimum salary is required"); else if (a <= 0) e.salaryAmountMin = "Enter a positive amount";
-        if (b === null) req("salaryAmountMax", false, "Maximum salary is required"); else if (b <= 0) e.salaryAmountMax = "Enter a positive amount";
+        if (a !== null && a <= 0) e.salaryAmountMin = "Enter a positive amount";
+        if (b !== null && b <= 0) e.salaryAmountMax = "Enter a positive amount";
         if (f.salaryType === "ANNUAL_CTC" && ((a ?? 0) > 500 || (b ?? 0) > 500)) e.salaryAmountMax = "Annual CTC is in lakhs (LPA) — e.g. 12.5";
         if (a !== null && b !== null && a > b) e.salaryAmountMax = "Maximum salary must be at least the minimum";
-        req("salaryType", !!f.salaryType, "Salary type is required");
-        req("skills", f.skills.length > 0, "Add at least one primary skill");
-        req("descriptionHtml", textOf(f.descriptionHtml).length >= 30, "Write a job description (at least a few lines)");
     }
     if (step === 2) {
+        // Location is optional (can be added later); only the format is checked
         req("workMode", !!f.workMode, "Work mode is required");
-        const area = f.workMode !== "REMOTE";
-        const place = f.workMode === "ONSITE" || f.workMode === "HYBRID";
-        if (area) {
-            req("locationStateCode", !!f.locationStateCode, "State / UT is required");
-            req("locationDistrictId", !!f.locationDistrictId, "District is required");
-            req("locationCityId", !!f.locationCityId, "City / taluka is required");
-        }
-        if (place) {
-            req("locationLocality", !!f.locationLocality.trim(), "Locality is required for office-based work");
-            req("locationPincode", !!f.locationPincode, "PIN code is required for office-based work");
-        }
         if (f.locationPincode && !/^[1-9]\d{5}$/.test(f.locationPincode)) e.locationPincode = "PIN code must be exactly 6 digits";
-        if (f.workMode === "ONSITE" && opts.strict && !f.officeAddress.building.trim() && !f.officeAddress.street.trim()) e.officeAddress = "Add the office building or street for Work From Office";
+        const places = checkEntries(entriesOf(f), f.openings);
+        if (places) e.locations = places;
     }
     if (step === 3) {
-        if (opts.isManager) req("primaryRecruiterId", !!f.primaryRecruiterId, "Assign a recruiter");
-        req("targetCloseDate", !!f.targetCloseDate, "Target closure date is required");
         if (f.targetCloseDate && f.targetCloseDate < todayIst() && f.targetCloseDate !== opts.existingClose) e.targetCloseDate = "Target closure date cannot be in the past";
         if (f.targetJoiningDate && f.targetJoiningDate < todayIst()) e.targetJoiningDate = "Expected joining date cannot be in the past";
-        req("hiringReason", !!f.hiringReason, "Hiring reason is required");
     }
     if (step === 4) {
         if (f.clientContactEmail && !isEmail(f.clientContactEmail)) e.clientContactEmail = "Enter a valid email address";
@@ -146,7 +133,7 @@ function validate(f: F, step: number, opts: { strict: boolean; isManager: boolea
 }
 
 // Job from the API → form state
-function fromJob(j: Partial<JobRequisition>, duplicate: boolean): F {
+export function fromJob(j: Partial<JobRequisition>, duplicate: boolean): F {
     const future = (d: unknown) => (typeof d === "string" && d >= todayIst() ? d : "");
     const office = (j.officeAddress ?? {}) as Partial<Office>;
     return {
@@ -155,7 +142,8 @@ function fromJob(j: Partial<JobRequisition>, duplicate: boolean): F {
         employmentType: s(j.employmentType) || "FULL_TIME", requisitionType: s(j.requisitionType) || (j.vacancyType === "REPLACEMENT" ? "REPLACEMENT" : "NEW_POSITION"),
         replacementFor: s(j.replacementFor), openings: s(j.openings || 1), priority: s(j.priority) || "MEDIUM",
         experienceMinYears: s(j.experienceMinYears), experienceMaxYears: s(j.experienceMaxYears), salaryType: s(j.salaryType) || "ANNUAL_CTC",
-        salaryAmountMin: s(j.salaryAmountMin ?? j.salaryMinLpa), salaryAmountMax: s(j.salaryAmountMax ?? j.salaryMaxLpa),
+        // A salary never entered is stored as 0: show it blank, not as an invalid "0"
+        salaryAmountMin: pos(j.salaryAmountMin ?? j.salaryMinLpa), salaryAmountMax: pos(j.salaryAmountMax ?? j.salaryMaxLpa),
         noticePeriodPreference: (NOTICE_PERIODS as readonly string[]).includes(j.noticePeriodPreference ?? "") ? j.noticePeriodPreference! : "",
         joiningPreference: (JOINING_TIMELINES as readonly string[]).includes(j.joiningPreference ?? "") ? j.joiningPreference! : "",
         skills: j.skills ?? [], preferredSkills: j.preferredSkills ?? [],
@@ -168,6 +156,7 @@ function fromJob(j: Partial<JobRequisition>, duplicate: boolean): F {
         workMode: (["ONSITE", "WFH", "HYBRID", "REMOTE"] as string[]).includes(j.workMode ?? "") ? j.workMode! : "ONSITE",
         locationStateCode: s(j.locationStateCode), locationStateName: s(j.locationState), locationDistrictId: s(j.locationDistrictId), locationDistrictName: s(j.locationDistrict),
         locationCityId: s(j.locationCityId), locationCityName: j.locationCityId ? s(j.city) : "", locationLocality: s(j.locationLocality), locationPincode: s(j.locationPincode),
+        ...(fieldsFromJob(j.locations) ?? {}),
         officeAddress: { building: s(office.building), floor: s(office.floor), street: s(office.street), landmark: s(office.landmark) },
         remoteLocationPreference: s(j.remoteLocationPreference), relocationRequired: !!j.relocationRequired, travelRequired: !!j.travelRequired,
         primaryRecruiterId: s(j.primaryRecruiterId), assignedTas: (j.assignedTas ?? []).filter((x) => x !== j.primaryRecruiterId),
@@ -187,7 +176,8 @@ const CHANNEL_OPTS: Option[] = SALES_CHANNELS.flatMap((c) => [
 ]);
 
 // ─── Wizard ───────────────────────────────────────────────────
-export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: string; duplicateOf?: string }) {
+/** `sourceEmail`: the Gmail email this new job was built from (saved on it, so it isn't imported twice). */
+export default function RequisitionWizard({ jobId, duplicateOf, initial, sourceEmail }: { jobId?: string; duplicateOf?: string; initial?: Partial<F>; sourceEmail?: Omit<JobSourceEmail, "importedById"> | null }) {
     const router = useRouter();
     const qc = useQueryClient();
     const editing = !!jobId;
@@ -195,12 +185,13 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
     const sourceId = jobId ?? duplicateOf;
     const source = useQuery<{ job: Partial<JobRequisition>; canEdit: boolean }>({ queryKey: ["job-360", sourceId], queryFn: () => api(`/api/admin/jobs/${sourceId}`), enabled: !!sourceId });
 
-    const [f, setF] = useState<F>(EMPTY);
+    // `initial` = values carried over from Quick Create
+    const [f, setF] = useState<F>(() => ({ ...EMPTY, ...initial }));
     const [loadedFrom, setLoadedFrom] = useState<string | null>(null);
     const [step, setStep] = useState(0);
     const [visited, setVisited] = useState(0);
     const [errors, setErrors] = useState<Errors>({});
-    const [dirty, setDirty] = useState(false);
+    const [dirty, setDirty] = useState(!!initial);
     const [saving, setSaving] = useState<null | "draft" | "submit" | "save">(null);
     const [duplicate, setDuplicate] = useState<null | { id: string; requisitionCode: string | null; title: string; status: string; openings: number; filled: number; intent: "draft" | "submit" | "save" }>(null);
     const savedOk = useRef(false);
@@ -241,9 +232,11 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
 
     const payload = (intent: "draft" | "submit" | "save", allowDuplicate = false) => ({
         intent, allowDuplicate,
-        ...f,
+        ...f, moreLocations: undefined, locationOpenings: undefined,
+        locations: locationsPayload(f),
         assignedTas: f.primaryRecruiterId ? [f.primaryRecruiterId, ...f.assignedTas.filter((x) => x !== f.primaryRecruiterId)] : f.assignedTas,
         relocationRequired: f.relocationRequired, travelRequired: f.travelRequired,
+        ...(!editing && sourceEmail ? { sourceEmail } : {}),
     });
 
     async function save(intent: "draft" | "submit" | "save", allowDuplicate = false) {
@@ -320,7 +313,7 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
     const contactOpts: Option[] = (client?.contacts ?? []).filter((c) => c.name).map((c) => ({ value: c.name, label: c.name, hint: [c.email, c.source].filter(Boolean).join(" · ") }));
     const unit = salaryUnit(f.salaryType);
     const lpaHint = (v: string) => (f.salaryType !== "ANNUAL_CTC" && Number(v) > 0 ? `≈ ${toLpa(Number(v), f.salaryType)} LPA` : undefined);
-    const loc: LocationValue = f;
+    const { places, placesText } = placesOf(f);
 
     return (
         <div className="max-w-5xl mx-auto pb-6">
@@ -399,13 +392,13 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                                 <Field label="Client Requisition ID" hint="The client's own reference, if they gave one">
                                     <input maxLength={60} {...bind("clientRequisitionId")} placeholder="e.g. TN-ENG-2026-114" className={inputCls()} />
                                 </Field>
-                                <Field label="Department" required error={errors.department} htmlFor="dept">
+                                <Field label="Department" error={errors.department} htmlFor="dept">
                                     <Combobox id="dept" value={f.department} options={strOpts(o?.departments ?? [])} allowCustom placeholder="Search or add department" error={errors.department} onChange={(v) => set("department", v)} />
                                 </Field>
                                 <Field label="Channel" hint="For sales roles, e.g. Agency, Bancassurance · Banca NBFC" htmlFor="channel">
                                     <Combobox id="channel" value={f.channel} options={CHANNEL_OPTS} allowCustom placeholder="Search or add channel (optional)" onChange={(v) => set("channel", v)} />
                                 </Field>
-                                <Field label="Job Category" required error={errors.jobCategory} htmlFor="cat">
+                                <Field label="Job Category" error={errors.jobCategory} htmlFor="cat">
                                     <select id="cat" {...bind("jobCategory")} className={inputCls(errors.jobCategory)}><option value="">Select category</option>{JOB_CATEGORIES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                                 </Field>
                                 <Field label="Employment Type" required error={errors.employmentType}>
@@ -434,14 +427,14 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                     <>
                         <Section title="Experience & Compensation" description="Salary is in Indian Rupees.">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <Field label="Minimum Experience (years)" required error={errors.experienceMinYears}><input type="number" min={0} max={50} step={0.5} {...bind("experienceMinYears")} className={inputCls(errors.experienceMinYears)} /></Field>
-                                <Field label="Maximum Experience (years)" required error={errors.experienceMaxYears}><input type="number" min={0} max={50} step={0.5} {...bind("experienceMaxYears")} className={inputCls(errors.experienceMaxYears)} /></Field>
+                                <Field label="Minimum Experience (years)" error={errors.experienceMinYears}><input type="number" min={0} max={50} step={0.5} {...bind("experienceMinYears")} className={inputCls(errors.experienceMinYears)} /></Field>
+                                <Field label="Maximum Experience (years)" error={errors.experienceMaxYears}><input type="number" min={0} max={50} step={0.5} {...bind("experienceMaxYears")} className={inputCls(errors.experienceMaxYears)} /></Field>
                                 <Field label="Salary Type" required error={errors.salaryType}>
                                     <select {...bind("salaryType")} className={inputCls(errors.salaryType)}>{SALARY_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                                 </Field>
                                 <Field label="Salary Currency" hint="All salaries are in INR"><input disabled value="INR (₹)" className={inputCls()} /></Field>
-                                <Field label={`Minimum Salary (${unit})`} required error={errors.salaryAmountMin} hint={lpaHint(f.salaryAmountMin)}><input type="number" min={0} step="any" {...bind("salaryAmountMin")} className={inputCls(errors.salaryAmountMin)} /></Field>
-                                <Field label={`Maximum Salary (${unit})`} required error={errors.salaryAmountMax} hint={lpaHint(f.salaryAmountMax)}><input type="number" min={0} step="any" {...bind("salaryAmountMax")} className={inputCls(errors.salaryAmountMax)} /></Field>
+                                <Field label={`Minimum Salary (${unit})`} error={errors.salaryAmountMin} hint={lpaHint(f.salaryAmountMin)}><input type="number" min={0} step="any" {...bind("salaryAmountMin")} className={inputCls(errors.salaryAmountMin)} /></Field>
+                                <Field label={`Maximum Salary (${unit})`} error={errors.salaryAmountMax} hint={lpaHint(f.salaryAmountMax)}><input type="number" min={0} step="any" {...bind("salaryAmountMax")} className={inputCls(errors.salaryAmountMax)} /></Field>
                                 <Field label="Notice Period">
                                     <select {...bind("noticePeriodPreference")} className={inputCls()}><option value="">No preference</option>{NOTICE_PERIODS.map((x) => <option key={x}>{x}</option>)}</select>
                                 </Field>
@@ -452,7 +445,7 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                         </Section>
                         <Section title="Skills & Qualifications">
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <Field label="Primary Skills" required error={errors.skills} hint="Search or type a skill and press Enter" className="sm:col-span-2">
+                                <Field label="Primary Skills" error={errors.skills} hint="Search or type a skill and press Enter" className="sm:col-span-2">
                                     <TagInput value={f.skills} onChange={(v) => set("skills", v)} suggestions={(o?.skillSuggestions ?? []).filter((x) => !f.preferredSkills.some((y) => y.toLowerCase() === x.toLowerCase()))} placeholder="e.g. Java, Spring Boot" error={errors.skills} />
                                 </Field>
                                 <Field label="Secondary Skills" className="sm:col-span-2">
@@ -465,7 +458,7 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                                 <Field label="Required Certifications" className="sm:col-span-2">
                                     <TagInput value={f.certifications} onChange={(v) => set("certifications", v)} suggestions={o?.certificationSuggestions ?? []} max={20} placeholder="e.g. AWS Solutions Architect" />
                                 </Field>
-                                <Field label="Job Description" required error={errors.descriptionHtml} className="sm:col-span-2">
+                                <Field label="Job Description" error={errors.descriptionHtml} className="sm:col-span-2">
                                     <RichTextEditor value={f.descriptionHtml} onChange={(v) => set("descriptionHtml", v)} error={errors.descriptionHtml} placeholder="About the role, team and what success looks like…" minHeight={180} />
                                 </Field>
                                 <Field label="Key Responsibilities" className="sm:col-span-2">
@@ -492,16 +485,16 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                                 {f.workMode === "ONSITE" ? "Work From Office needs the precise office location and address." : f.workMode === "HYBRID" ? "Hybrid needs the office location; the address is optional." : f.workMode === "WFH" ? "Work From Home needs the city; the office address is optional." : "Remote roles can add an optional location preference."}
                             </p>
                         </Section>
-                        <Section title={f.workMode === "REMOTE" ? "Base Location (optional)" : "Office Location"} description="India only — start with the quick search or pick State → District → City → Locality.">
-                            <IndiaLocationPicker value={loc} onChange={(v) => { setF((p) => ({ ...p, ...v })); setDirty(true); setErrors((e) => ({ ...e, locationStateCode: undefined, locationDistrictId: undefined, locationCityId: undefined, locationLocality: undefined, locationPincode: undefined })); }}
-                                errors={errors} required={{ area: f.workMode !== "REMOTE", place: f.workMode === "ONSITE" || f.workMode === "HYBRID" }} />
+                        <Section title={f.workMode === "REMOTE" ? "Base Location (optional)" : places.length > 1 ? "Job Locations" : "Office Location"} description="India only. Start with the quick search or pick State → District → City → Locality. A job open in several places can list them all.">
+                            <MultiLocationPicker value={entriesOf(f)} totalOpenings={f.openings} errors={errors}
+                                onChange={(es) => { setF((p) => ({ ...p, ...fieldsOf(es) })); setDirty(true); setErrors((e) => ({ ...e, locations: undefined, locationStateCode: undefined, locationDistrictId: undefined, locationCityId: undefined, locationLocality: undefined, locationPincode: undefined })); }} />
                             {job && !job.locationCityId && job.location && <p className="text-xs text-amber-700">Previously saved as “{job.location}”. Select the precise location to update it.</p>}
                         </Section>
                         {f.workMode !== "REMOTE" && (
-                            <Section title="Office / Work Address" description={f.workMode === "ONSITE" ? "Building or street is required for Work From Office." : "Optional"}>
+                            <Section title="Office / Work Address" description="Optional">
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                     {(["building", "floor", "street", "landmark"] as const).map((k) => (
-                                        <Field key={k} label={{ building: "Building / Office Name", floor: "Floor / Unit", street: "Street / Road", landmark: "Landmark" }[k]} required={f.workMode === "ONSITE" && (k === "building")}
+                                        <Field key={k} label={{ building: "Building / Office Name", floor: "Floor / Unit", street: "Street / Road", landmark: "Landmark" }[k]}
                                             error={k === "building" ? errors.officeAddress : undefined}>
                                             <input maxLength={k === "street" ? 160 : 120} value={f.officeAddress[k]} onChange={(e) => { set("officeAddress", { ...f.officeAddress, [k]: e.target.value }); setErrors((x) => ({ ...x, officeAddress: undefined })); }}
                                                 placeholder={{ building: "e.g. Tech Park Tower B", floor: "e.g. 5th Floor, Unit 502", street: "e.g. Hinjawadi Phase 1 Road", landmark: "e.g. Near Wipro Circle" }[k]} className={inputCls(k === "building" ? errors.officeAddress : null)} />
@@ -514,7 +507,7 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                                         {[f.officeAddress.building, f.officeAddress.floor].filter(Boolean).join(", ") && <p>{[f.officeAddress.building, f.officeAddress.floor].filter(Boolean).join(", ")}</p>}
                                         {f.officeAddress.street && <p>{f.officeAddress.street}</p>}
                                         {f.officeAddress.landmark && <p>{f.officeAddress.landmark}</p>}
-                                        <p>{locationSummary(loc)}</p>
+                                        <p>{locationSummary(f)}</p>
                                     </div>
                                 )}
                             </Section>
@@ -528,14 +521,14 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                             <Toggle checked={f.relocationRequired} onChange={(v) => set("relocationRequired", v)} label="Relocation required" hint="The candidate must move to the job location" />
                             <Toggle checked={f.travelRequired} onChange={(v) => set("travelRequired", v)} label="Travel required" hint="The role involves travel" />
                         </div>
-                        {locationSummary(loc) && <p className="text-sm text-neutral-700 flex items-center gap-1.5"><b>Location:</b> {locationSummary(loc)}</p>}
+                        {placesText && <p className="text-sm text-neutral-700"><b>{places.length > 1 ? `Locations (${places.length}):` : "Location:"}</b> {placesText}</p>}
                     </>
                 )}
 
                 {step === 3 && (
                     <Section title="Hiring & Assignment" description={isManager ? undefined : "Your team lead assigns recruiters when approving the requisition."}>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <Field label="Assigned Recruiter" required={isManager} error={errors.primaryRecruiterId}>
+                            <Field label="Assigned Recruiter" hint={isManager ? "Optional: assign now or later" : undefined} error={errors.primaryRecruiterId}>
                                 <Combobox value={f.primaryRecruiterId} options={recruiterOpts} disabled={!isManager} placeholder={isManager ? "Search recruiter" : "Assigned by your team lead"} error={errors.primaryRecruiterId}
                                     onChange={(v) => { set("primaryRecruiterId", v); set("assignedTas", f.assignedTas.filter((x) => x !== v)); }} />
                             </Field>
@@ -554,10 +547,10 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
                             <Field label="Recruiter Team">
                                 <Combobox value={f.recruiterTeam} options={strOpts(o?.recruiterTeams ?? [])} allowCustom placeholder="Search or add team" onChange={(v) => set("recruiterTeam", v)} />
                             </Field>
-                            <Field label="Hiring Reason" required error={errors.hiringReason}>
+                            <Field label="Hiring Reason" error={errors.hiringReason}>
                                 <select {...bind("hiringReason")} className={inputCls(errors.hiringReason)}><option value="">Select reason</option>{HIRING_REASONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
                             </Field>
-                            <Field label="Target Closure Date" required error={errors.targetCloseDate}><input type="date" min={todayIst()} {...bind("targetCloseDate")} className={inputCls(errors.targetCloseDate)} /></Field>
+                            <Field label="Target Closure Date" hint="Optional: the Settings default SLA applies if empty" error={errors.targetCloseDate}><input type="date" min={todayIst()} {...bind("targetCloseDate")} className={inputCls(errors.targetCloseDate)} /></Field>
                             <Field label="Expected Joining Date" error={errors.targetJoiningDate}><input type="date" min={f.targetCloseDate || todayIst()} {...bind("targetJoiningDate")} className={inputCls(errors.targetJoiningDate)} /></Field>
                             <Field label="Interview Process" hint="Add, rename, reorder or remove rounds" className="sm:col-span-2">
                                 <RoundsEditor value={f.interviewRounds} onChange={(v) => set("interviewRounds", v)} presets={DEFAULT_INTERVIEW_ROUNDS} />
@@ -637,10 +630,18 @@ export default function RequisitionWizard({ jobId, duplicateOf }: { jobId?: stri
     );
 }
 
+/** The form's places, and a one-line text of them with openings per place. */
+function placesOf(f: F) {
+    const places = entriesOf(f).filter((e) => e.locationStateCode || e.locationLocality);
+    const placesText = places.length > 1 ? places.map((e) => locationSummary(e) + (e.openings ? ` (${e.openings} opening${e.openings === "1" ? "" : "s"})` : "")).join(" · ") : locationSummary(f);
+    return { places, placesText };
+}
+
 // ─── Review step ──────────────────────────────────────────────
 function Review({ f, o, clientName, jump, errors }: { f: F; o?: Options; clientName: string; jump: (i: number) => void; errors: Errors }) {
     const userName = (id: string) => o?.recruiters.find((r) => r.id === id)?.name ?? o?.managers.find((m) => m.id === id)?.name ?? "";
     const salary = f.salaryAmountMin || f.salaryAmountMax ? `${f.salaryAmountMin || "—"} – ${f.salaryAmountMax || "—"} ${salaryUnit(f.salaryType)}${f.salaryType !== "ANNUAL_CTC" ? ` (≈ ${toLpa(Number(f.salaryAmountMin) || 0, f.salaryType)}–${toLpa(Number(f.salaryAmountMax) || 0, f.salaryType)} LPA)` : ""}` : "";
+    const { places, placesText } = placesOf(f);
     const address = [f.officeAddress.building, f.officeAddress.floor, f.officeAddress.street, f.officeAddress.landmark].filter(Boolean).join(", ");
     const blocks: { title: string; step: number; rows: [string, React.ReactNode][] }[] = [
         { title: "Basic Information", step: 0, rows: [
@@ -658,7 +659,7 @@ function Review({ f, o, clientName, jump, errors }: { f: F; o?: Options; clientN
             ["Salary type", optLabel(SALARY_TYPES, f.salaryType)], ["Notice period", f.noticePeriodPreference], ["Joining timeline", f.joiningPreference],
         ] },
         { title: "Location Details", step: 2, rows: [
-            ["Work mode", optLabel(WORK_MODES, f.workMode)], ["Location", locationSummary(f)], ["Office address", address], ["Remote preference", f.workMode === "REMOTE" ? f.remoteLocationPreference : ""],
+            ["Work mode", optLabel(WORK_MODES, f.workMode)], [places.length > 1 ? `Locations (${places.length})` : "Location", placesText], ["Office address", address], ["Remote preference", f.workMode === "REMOTE" ? f.remoteLocationPreference : ""],
             ["Relocation required", f.relocationRequired ? "Yes" : "No"], ["Travel required", f.travelRequired ? "Yes" : "No"],
         ] },
         { title: "Hiring & Assignment", step: 3, rows: [

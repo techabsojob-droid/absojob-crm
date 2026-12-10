@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import {
     ArrowRight, Briefcase, Building2, CheckSquare, Clock, CornerDownLeft, FileText, LayoutGrid, Loader2, Search, User, Users, Zap,
 } from "lucide-react";
-import { workspacesFor, WORKSPACE_LABEL, type Workspace } from "@/lib/access";
+import { navAllowed, workspacesFor, WORKSPACE_LABEL, type Workspace } from "@/lib/access";
 import { COMMANDS, type Command } from "@/lib/commands";
 import { canCreateRequisition } from "@/lib/access";
 import type { UserRole } from "@/lib/types";
@@ -30,7 +30,7 @@ function rememberRecent(item: Item) {
 const matches = (c: Command, q: string) => `${c.label} ${c.keywords ?? ""}`.toLowerCase().includes(q);
 
 /** ⌘K / Ctrl+K: search records and tasks, jump to pages, run quick actions. */
-export function CommandPalette({ open, onClose, role }: { open: boolean; onClose: () => void; role: UserRole | undefined }) {
+export function CommandPalette({ open, onClose, role, workspaces, pageAccess }: { open: boolean; onClose: () => void; role: UserRole | undefined; workspaces?: Workspace[]; pageAccess?: string[] | null }) {
     const router = useRouter();
     const [q, setQ] = useState("");
     const [hits, setHits] = useState<Hit[]>([]);
@@ -67,10 +67,10 @@ export function CommandPalette({ open, onClose, role }: { open: boolean; onClose
 
     const items = useMemo<Item[]>(() => {
         const term = q.trim().toLowerCase();
-        const spaces: Workspace[] = role ? workspacesFor(role) : [];
+        const spaces: Workspace[] = role ? workspaces ?? workspacesFor(role) : [];
         const audience = role === "AGENT" ? "AGENT" : "STAFF";
         const commands = spaces.flatMap((ws) =>
-            COMMANDS[ws].filter((c) => (!c.audience || c.audience === audience) && (!c.managerOnly || canCreateRequisition(role))).map((c) => ({ c, ws })));
+            COMMANDS[ws].filter((c) => (!c.audience || c.audience === audience) && (!c.managerOnly || canCreateRequisition(role)) && navAllowed({ role, workspaces, pageAccess }, c.href)).map((c) => ({ c, ws })));
         const toItem = ({ c, ws }: { c: Command; ws: Workspace }): Item => ({
             key: `${c.kind}:${c.href}`, label: c.label, sub: spaces.length > 1 ? WORKSPACE_LABEL[ws] : undefined, href: c.href,
             group: c.kind === "action" ? "Quick actions" : "Go to", icon: c.kind === "action" ? Zap : LayoutGrid,
@@ -85,7 +85,7 @@ export function CommandPalette({ open, onClose, role }: { open: boolean; onClose
         const cmds = commands.filter(({ c }) => matches(c, term)).slice(0, 8).map(toItem);
         // Exact ticket keys and records first, then actions and pages
         return [...records.filter((r) => r.group === "Tasks"), ...records.filter((r) => r.group !== "Tasks"), ...cmds.filter((c) => c.group === "Quick actions"), ...cmds.filter((c) => c.group === "Go to")];
-    }, [q, hits, recent, role]);
+    }, [q, hits, recent, role, workspaces, pageAccess]);
 
     const selected = Math.min(active, Math.max(0, items.length - 1));
     useEffect(() => {

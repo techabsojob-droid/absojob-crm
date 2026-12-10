@@ -82,8 +82,10 @@ create table if not exists crm.client_communications (
 create table if not exists crm.jobs (
   id                           text not null,
   org_id                       text not null,
+  source_email                 jsonb,
   requisition_code             text,
   client_requisition_id        text,
+  channel                      text,
   job_category                 text, -- INFORMATION_TECHNOLOGY | SOFTWARE_DEVELOPMENT | FINANCE_ACCOUNTING | HUMAN_RESOURCES | SALES_MARKETING | OPERATIONS | CUSTOMER_SUPPORT | ENGINEERING | ADMINISTRATION | OTHER
   requisition_type             text, -- NEW_POSITION | REPLACEMENT | BACKFILL | PROJECT_BASED
   salary_type                  text, -- ANNUAL_CTC | MONTHLY | HOURLY
@@ -103,6 +105,7 @@ create table if not exists crm.jobs (
   location_city_id             text,
   location_locality            text,
   location_pincode             text,
+  locations                    jsonb,
   office_address               jsonb,
   remote_location_preference   text,
   relocation_required          boolean,
@@ -139,6 +142,10 @@ create table if not exists crm.jobs (
   published                    boolean,
   published_at                 timestamptz,
   published_by_id              text,
+  apply_token                  text,
+  apply_link_off               boolean,
+  apply_show_client            boolean,
+  tracker_log                  jsonb,
   priority                     text, -- LOW | MEDIUM | HIGH | URGENT
   priority_reason              text,
   openings                     numeric,
@@ -250,7 +257,7 @@ create table if not exists crm.candidates (
   website_url                 text,
   rating                      numeric,
   profile_completion_score    numeric,
-  source                      text, -- LINKEDIN | OTHER | AGENT_REFERRAL | JOB_PORTAL | WALK_IN | DATABASE | CAMPUS
+  source                      text, -- LINKEDIN | OTHER | APPLY_LINK | AGENT_REFERRAL | JOB_PORTAL | WALK_IN | DATABASE | CAMPUS
   source_campaign             text,
   referred_by_user_id         text,
   blacklisted                 boolean,
@@ -285,6 +292,7 @@ create table if not exists crm.applications (
   stage_before_hold    text, -- ONBOARDING | CONTACTED | SCREENING | ON_HOLD | JOINED | REJECTED | BLACKLISTED | SOURCED | SHORTLISTED | INTERVIEW_SCHEDULED | TECH_ROUND | CLIENT_ROUND | HR_ROUND | INTERVIEW_COMPLETED | SELECTED | OFFER_SENT | OFFER_ACCEPTED | BACKED_OUT | NOT_INTERESTED | WITHDRAWN
   expected_join_date   date,
   actual_join_date     date,
+  applied_via          text, -- EMAIL | WHATSAPP | LINK
   created_at           timestamptz,
   updated_at           timestamptz,
   _extra               jsonb not null default '{}'::jsonb, -- values that don't fit a typed column (kept losslessly)
@@ -323,6 +331,10 @@ create table if not exists crm.call_activities (
   current_location         text,
   interview_availability   text,
   recording_url            text,
+  from_phone               boolean,
+  phone_call_key           text,
+  feedback_pending         boolean,
+  phone_location           jsonb,
   remarks                  text,
   next_action              text, -- CALL_BACK | FOLLOW_UP | SCHEDULE_TECH_INTERVIEW | SCHEDULE_HR_INTERVIEW | SHARE_WITH_CLIENT | SEND_JD | COLLECT_DOCUMENTS | REJECT | NO_ACTION
   follow_up_date           date,
@@ -377,6 +389,10 @@ create table if not exists crm.external_calls (
   interview_availability   text,
   recording_url            text,
   call_outcome             text,
+  from_phone               boolean,
+  phone_call_key           text,
+  feedback_pending         boolean,
+  phone_location           jsonb,
   remarks                  text,
   next_action              text, -- CALL_BACK | FOLLOW_UP | SCHEDULE_TECH_INTERVIEW | SCHEDULE_HR_INTERVIEW | SHARE_WITH_CLIENT | SEND_JD | COLLECT_DOCUMENTS | REJECT | NO_ACTION
   follow_up_date           date,
@@ -453,6 +469,10 @@ create table if not exists crm.placements (
   guarantee_end_date      text,
   replacement_status      text, -- CLOSED | NO_REPLACEMENT | REPLACEMENT_REQUESTED | REPLACEMENT_IN_PROGRESS | REPLACEMENT_COMPLETED
   notes                   text,
+  employee_code           text,
+  work_location           text,
+  grade                   text,
+  employee_type           text, -- FLS | NFLS
   created_at              timestamptz,
   _extra                  jsonb not null default '{}'::jsonb, -- values that don't fit a typed column (kept losslessly)
   _position               double precision not null default 0, -- list order the app expects

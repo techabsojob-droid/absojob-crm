@@ -98,6 +98,108 @@ export function geoLocalities(orgId: string, opts: { cityId?: string; districtId
 }
 
 /** India-wide quick search by locality name or PIN (e.g. "hinjawadi", "411057"). */
+/**
+ * A city / taluka by name (e.g. "Pune", "Navi Mumbai"), else the main city of a district by that name.
+ * Used to turn a location written in an email into the picker's state / district / city.
+ */
+export function geoFindCity(name: string): { state: GeoState; district: GeoDistrict; city: GeoCity } | null {
+    const idx = load();
+    const n = norm(name);
+    if (n.length < 3) return null;
+    const pick = (city: GeoCity | undefined) => {
+        const district = city ? idx.districtById.get(city.districtId) : undefined;
+        const state = district ? idx.stateByCode.get(district.stateCode) : undefined;
+        return city && district && state ? { state, district, city } : null;
+    };
+    const exact = idx.cities.filter((c) => norm(c.name) === n);
+    // Prefer the city that shares its district's name (Pune city in Pune district)
+    const best = exact.find((c) => norm(idx.districtById.get(c.districtId)?.name ?? "") === n) ?? exact[0];
+    if (best) return pick(best);
+    const district = idx.districts.find((d) => norm(d.name) === n);
+    if (!district) return null;
+    const cities = idx.citiesByDistrict.get(district.id) ?? [];
+    return pick(cities.find((c) => norm(c.name).includes(n)) ?? cities[0]);
+}
+
+// Common and older names → the name used in the India Post data
+const CITY_ALIASES: Record<string, string> = {
+    bangalore: "Bengaluru Urban", bengaluru: "Bengaluru Urban", bombay: "Mumbai", calcutta: "Kolkata", madras: "Chennai",
+    poona: "Pune", pimpri: "Pune", pimprichinchwad: "Pune", vizag: "Visakhapatnam", vishakhapatnam: "Visakhapatnam",
+    trivandrum: "Thiruvananthapuram", cochin: "Kochi", baroda: "Vadodara", noida: "Gautam Buddha Nagar",
+    greaternoida: "Gautam Buddha Nagar", gurgaon: "Gurugram", delhi: "New Delhi", newdelhi: "New Delhi", ncr: "New Delhi",
+    prayagraj: "Allahabad", mangaluru: "Mangalore", belagavi: "Belgaum", calicut: "Kozhikode", bhubaneswar: "Khordha",
+    bhubaneshwar: "Khordha", vijayawada: "Krishna", navimumbai: "Thane", hubballi: "Hubli", kanpur: "Kanpur Nagar", tirupur: "Tiruppur", thoothukudi: "Tuticorin", thuthukudi: "Tuticorin", tuticorin: "Tuticorin",
+};
+
+/** "Maharashtra", "MH" or "maharashtra state" → state code. */
+function stateCodeOf(hint: string | null | undefined): string | null {
+    if (!hint) return null;
+    const idx = load();
+    const h = norm(hint.replace(/\bstate\b/i, ""));
+    if (!h) return null;
+    const byCode = idx.stateByCode.get(hint.trim().toUpperCase());
+    if (byCode) return byCode.code;
+    return [...idx.stateByCode.values()].find((s) => norm(s.name) === h || norm(s.name).startsWith(h) || h.startsWith(norm(s.name)))?.code ?? null;
+}
+
+/**
+ * City lookup for free text (emails, AI output): understands common names (Bangalore,
+ * Gurgaon, Noida, Bombay…) and, given the state, never picks a same-named place elsewhere.
+ */
+/**
+ * The town a district is named after: the city of that name, else the city holding a locality of
+ * that name ("Kota H.O" is in Ladpura taluka), else the city with the most localities.
+ */
+function mainCityOf(district: GeoDistrict): GeoCity | undefined {
+    const idx = load();
+    const cities = idx.citiesByDistrict.get(district.id) ?? [];
+    const dn = norm(district.name);
+    const named = cities.find((c) => norm(c.name) === dn) ?? cities.find((c) => norm(c.name).includes(dn));
+    if (named) return named;
+    const ids = new Set(cities.map((c) => c.id));
+    const byLocality = idx.localities.filter((l) => ids.has(l.cityId) && norm(l.name).startsWith(dn));
+    const hit = byLocality.find((l) => norm(l.name) === dn || /h\.?o\b/i.test(l.name)) ?? byLocality[0];
+    if (hit) return idx.cityById.get(hit.cityId);
+    return [...cities].sort((a, b) => (idx.localitiesByCity.get(b.id)?.length ?? 0) - (idx.localitiesByCity.get(a.id)?.length ?? 0))[0];
+}
+
+export function geoFindCityLoose(name: string, stateHint?: string | null): { state: GeoState; district: GeoDistrict; city: GeoCity } | null {
+    const idx = load();
+    // "Vellakovil (Tiruppur)": the place, then the town in brackets; "Coimbatore - 3": the city
+    const first = name.replace(/\(.*?\)/g, "").split(/[,/|]/)[0].replace(/\s+-\s*\d+\s*$/, "").trim();
+    const bracketed = [...name.matchAll(/\(([^)]+)\)/g)].map((m) => m[1].replace(/^branch(es)?\s*-\s*/i, "").split(/[,/]| and /)[0].trim());
+    const raws = [first, ...bracketed].filter((x) => norm(x).length >= 3);
+    if (!raws.length) return null;
+    const code = stateCodeOf(stateHint);
+    // The usual name for an alias ("Kanpur" → Kanpur Nagar) is tried before the name as written
+    const names = [...new Set(raws.flatMap((r) => [CITY_ALIASES[norm(r)], r]).filter((x): x is string => !!x))];
+    const pick = (city: GeoCity | undefined) => {
+        const district = city ? idx.districtById.get(city.districtId) : undefined;
+        const state = district ? idx.stateByCode.get(district.stateCode) : undefined;
+        return city && district && state ? { state, district, city } : null;
+    };
+    const inState = (districtId: string) => !code || idx.districtById.get(districtId)?.stateCode === code;
+
+    for (const n of names.map(norm)) {
+        const exact = idx.cities.filter((c) => norm(c.name) === n && inState(c.districtId));
+        // A city that is also its district's name (the district HQ) wins
+        const hq = exact.find((c) => norm(idx.districtById.get(c.districtId)?.name ?? "") === n);
+        if (hq) return pick(hq);
+        // A district of that name is usually the bigger place ("Kota" the district, not a taluka elsewhere)
+        const district = idx.districts.find((d) => (!code || d.stateCode === code) && norm(d.name) === n)
+            ?? (code && !exact.length ? idx.districts.find((d) => d.stateCode === code && norm(d.name).startsWith(n)) : undefined);
+        if (district) return pick(mainCityOf(district));
+        if (exact[0]) return pick(exact[0]);
+    }
+    // A locality with that exact name (e.g. "Noida" is a locality in Gautam Buddha Nagar)
+    for (const n of names.map(norm)) {
+        const loc = idx.localities.find((l) => norm(l.name) === n && inState(idx.cityById.get(l.cityId)?.districtId ?? ""));
+        const city = loc ? idx.cityById.get(loc.cityId) : undefined;
+        if (city) return pick(city);
+    }
+    return null;
+}
+
 export function geoSearch(orgId: string, q: string, limit = 20): GeoPlace[] {
     const idx = load();
     const t = q.trim();

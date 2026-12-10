@@ -9,6 +9,8 @@ import {
 } from "lucide-react";
 import { PageHeader, Badge, SectionCard, ModalShell, inr, EmptyState } from "@/components/shared/ui";
 import { SkeletonPulse } from "@/components/shared/UIStates";
+import { SelectOrOther } from "@/components/shared/SelectOrOther";
+import { STAFF_LOCATIONS, designationGroups, uniqueValues } from "@/lib/team-options";
 import { toast } from "sonner";
 import { useSearchParams } from "next/navigation";
 
@@ -489,27 +491,40 @@ function HrEmployeesPage() {
                     <div className="grid grid-cols-2 gap-3">
                         <div>
                             <label className="block text-xs font-bold text-neutral-600 mb-1">Department</label>
-                            <select
+                            <SelectOrOther
                                 value={formData.department}
-                                onChange={(e) => setFormData({ ...formData, department: e.target.value })}
+                                onChange={(v) => setFormData({ ...formData, department: v })}
+                                options={uniqueValues(DEPARTMENTS.filter((d) => d !== "ALL"), (employeesList ?? []).map((e: { department?: string }) => e.department))}
+                                required
+                                placeholder="Select department"
+                                otherPlaceholder="Type the department"
                                 className="w-full px-3.5 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium focus:bg-white outline-none focus:border-primary"
-                            >
-                                {DEPARTMENTS.filter((d) => d !== "ALL").map((d) => (
-                                    <option key={d} value={d}>{d}</option>
-                                ))}
-                            </select>
+                            />
                         </div>
                         <div>
                             <label className="block text-xs font-bold text-neutral-600 mb-1">Designation</label>
-                            <input
-                                type="text"
-                                required
+                            <SelectOrOther
                                 value={formData.designation}
-                                onChange={(e) => setFormData({ ...formData, designation: e.target.value })}
+                                onChange={(v) => setFormData({ ...formData, designation: v })}
+                                groups={designationGroups(formData.department, (employeesList ?? []).map((e: { designation?: string }) => e.designation))}
+                                required
+                                placeholder="Select designation"
+                                otherPlaceholder="e.g. Senior Recruiter"
                                 className="w-full px-3.5 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium focus:bg-white outline-none focus:border-primary"
-                                placeholder="e.g. Senior Recruiter"
                             />
                         </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-bold text-neutral-600 mb-1">Location</label>
+                        <SelectOrOther
+                            value={formData.location}
+                            onChange={(v) => setFormData({ ...formData, location: v })}
+                            options={uniqueValues(STAFF_LOCATIONS, (employeesList ?? []).map((e: { location?: string }) => e.location))}
+                            placeholder="Select location"
+                            otherPlaceholder="Type the city"
+                            className="w-full px-3.5 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium focus:bg-white outline-none focus:border-primary"
+                        />
                     </div>
 
                     <div className="grid grid-cols-2 gap-3">

@@ -9,7 +9,7 @@ import {
     Edit2, Check, X, ShieldAlert, Award, FileText, Download, Eye,
     ExternalLink, Layers, GitBranch, ArrowRight, UserCheck, MessageSquare,
     DollarSign, Sparkles, Filter, ChevronRight, Share2, CornerDownRight,
-    TrendingUp, ShieldCheck, History, SlidersHorizontal, RefreshCw, Link2, UserPlus, ClipboardList
+    TrendingUp, ShieldCheck, History, SlidersHorizontal, RefreshCw, Link2, UserPlus, ClipboardList, Mail
 } from "lucide-react";
 import { JobOverview, JobIconButton } from "@/components/shared/JobOverview";
 import { toast } from "sonner";
@@ -24,7 +24,7 @@ import WhatsAppIcon from "@/components/shared/WhatsAppIcon";
 import AddCandidateDialog from "@/components/ta/AddCandidateDialog";
 import { ago } from "@/components/finance/kit";
 import { requisitionLabel } from "@/lib/fit";
-import type { JobAssignmentRecord, JobRequirementVersion } from "@/lib/types";
+import type { JobAssignmentRecord, JobLocation, JobRequirementVersion } from "@/lib/types";
 import { useAuth } from "@/lib/auth";
 import { canCreateRequisition } from "@/lib/access";
 import { api } from "@/lib/api";
@@ -32,6 +32,7 @@ import { ActionDialog, StatusPill } from "@/components/ta/requisition/Requisitio
 import { RichText } from "@/components/ta/requisition/controls";
 import {
     BILLING_TYPES, CONTRACT_TYPES, EMPLOYMENT_TYPES, HIRING_REASONS, JOB_CATEGORIES, PRIORITIES, REQUISITION_TYPES, SALARY_TYPES, WORK_MODES, optLabel, salaryUnit,
+    experienceRangeText, salaryRangeText,
 } from "@/lib/requisition-options";
 
 const OPEN_STATUSES = ["APPROVED", "SOURCING", "SCREENING", "CLIENT_REVIEW", "INTERVIEWING", "OFFER_STAGE", "JOINING"];
@@ -244,14 +245,22 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                                 </span>
                                 <span className="text-neutral-300">·</span>
                                 <span className="flex items-center gap-1 font-semibold text-neutral-700">
-                                    <IndianRupee size={12} /> {job.salaryMinLpa}–{job.salaryMaxLpa} LPA
+                                    <IndianRupee size={12} /> {salaryRangeText(job.salaryMinLpa, job.salaryMaxLpa).replace("₹", "")}
                                 </span>
                                 <span className="text-neutral-300">·</span>
-                                <span>Exp: <strong className="text-neutral-700">{job.experienceMinYears}–{job.experienceMaxYears} yrs</strong></span>
+                                <span>Exp: <strong className="text-neutral-700">{experienceRangeText(job.experienceMinYears, job.experienceMaxYears)}</strong></span>
                                 {job.department && (
                                     <>
                                         <span className="text-neutral-300">·</span>
                                         <span className="text-neutral-500">{job.department}</span>
+                                    </>
+                                )}
+                                {job.sourceEmail && (
+                                    <>
+                                        <span className="text-neutral-300">·</span>
+                                        <span className="flex items-center gap-1 text-neutral-500" title={`${job.sourceEmail.subject} — ${job.sourceEmail.from}`}>
+                                            <Mail size={12} /> From Gmail
+                                        </span>
                                     </>
                                 )}
                             </div>
@@ -343,7 +352,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                 {job.status === "DRAFT" && (
                     <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-xs flex items-center justify-between gap-3 flex-wrap">
                         <span className="text-neutral-700"><b>Draft</b> — not yet submitted.{job.statusReason ? <span className="text-amber-700"> {job.statusReason}</span> : null}</span>
-                        {data.canEdit && <Link href={`/ta/requisitions/${job.id}/edit`} className="px-3 py-1.5 rounded-md bg-primary text-white font-medium">Continue editing & submit</Link>}
+                        {data.canEdit && <Link href={`/ta/requisitions/${job.id}/review`} className="px-3 py-1.5 rounded-md bg-primary text-white font-medium">Review & submit</Link>}
                     </div>
                 )}
                 {job.status === "PENDING_APPROVAL" && (
@@ -435,7 +444,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                                     ["Requisition type", optLabel(REQUISITION_TYPES, job.requisitionType ?? (job.vacancyType === "REPLACEMENT" ? "REPLACEMENT" : "NEW_POSITION"))],
                                     ["Replacement for", job.replacementFor],
                                     ["Hiring reason", optLabel(HIRING_REASONS, job.hiringReason)],
-                                    ["Salary", job.salaryAmountMin != null && job.salaryType && job.salaryType !== "ANNUAL_CTC" ? `${job.salaryAmountMin}–${job.salaryAmountMax} ${salaryUnit(job.salaryType)} (≈ ${job.salaryMinLpa}–${job.salaryMaxLpa} LPA)` : `₹${job.salaryMinLpa}–${job.salaryMaxLpa} LPA`],
+                                    ["Salary", job.salaryAmountMin != null && job.salaryType && job.salaryType !== "ANNUAL_CTC" ? `${job.salaryAmountMin}–${job.salaryAmountMax} ${salaryUnit(job.salaryType)} (≈ ${job.salaryMinLpa}–${job.salaryMaxLpa} LPA)` : salaryRangeText(job.salaryMinLpa, job.salaryMaxLpa)],
                                     ["Salary type", optLabel(SALARY_TYPES, job.salaryType ?? "ANNUAL_CTC")],
                                     ["Notice period", job.noticePeriodPreference],
                                     ["Joining timeline", job.joiningPreference],
@@ -443,7 +452,11 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                                     ["Preferred qualification", job.preferredQualification],
                                     ["Certifications", (job.certifications ?? []).join(", ")],
                                     ["Work mode", optLabel(WORK_MODES, job.workMode)],
-                                    ["Location", [job.locationLocality, job.city, job.locationDistrict && job.locationDistrict !== job.city ? job.locationDistrict : null, job.locationState].filter(Boolean).join(", ") + (job.locationPincode ? ` – ${job.locationPincode}` : "") || job.location],
+                                    (job.locations?.length ?? 0) > 1
+                                        ? [`Locations (${job.locations!.length})`, <ul key="locs" className="space-y-0.5">{job.locations!.map((l: JobLocation, i: number) => (
+                                            <li key={i}>{[l.locality, l.city, l.district && l.district !== l.city ? l.district : null, l.state].filter(Boolean).join(", ")}{l.pincode ? ` – ${l.pincode}` : ""}{l.openings ? <span className="text-neutral-500"> · {l.openings} opening{l.openings === 1 ? "" : "s"}</span> : null}</li>
+                                        ))}</ul>]
+                                        : ["Location", [job.locationLocality, job.city, job.locationDistrict && job.locationDistrict !== job.city ? job.locationDistrict : null, job.locationState].filter(Boolean).join(", ") + (job.locationPincode ? ` – ${job.locationPincode}` : "") || job.location],
                                     ["Office address", job.officeAddress ? [job.officeAddress.building, job.officeAddress.floor, job.officeAddress.street, job.officeAddress.landmark].filter(Boolean).join(", ") : null],
                                     ["Remote preference", job.workMode === "REMOTE" ? job.remoteLocationPreference : null],
                                     ["Relocation / travel", [job.relocationRequired ? "Relocation required" : null, job.travelRequired ? "Travel required" : null].filter(Boolean).join(" · ")],
@@ -870,7 +883,7 @@ export default function TaRequisitionDetailPage({ params }: { params: Promise<{ 
                                 <span className="absolute -left-1.5 w-3 h-3 rounded-full bg-primary/70 border-2 border-white" />
                                 <p className="font-bold text-neutral-900">Version {v.version} · {v.changeSummary}</p>
                                 <p className="text-neutral-600">
-                                    {v.openings} opening(s) · {v.salaryMinLpa}–{v.salaryMaxLpa} LPA · {v.experienceMinYears}–{v.experienceMaxYears} yrs · {v.location}{v.workMode ? ` (${v.workMode.toLowerCase()})` : ""}
+                                    {v.openings} opening(s) · {salaryRangeText(v.salaryMinLpa, v.salaryMaxLpa)} · {experienceRangeText(v.experienceMinYears, v.experienceMaxYears)} · {v.location}{v.workMode ? ` (${v.workMode.toLowerCase()})` : ""}
                                 </p>
                                 {!!v.skills?.length && <p className="text-neutral-500">Skills: {v.skills.join(", ")}</p>}
                                 <p className="text-neutral-400 flex items-center gap-1"><Clock size={10} /> {v.changedByName} · {new Date(v.changedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</p>

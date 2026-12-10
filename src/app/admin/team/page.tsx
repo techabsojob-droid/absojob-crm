@@ -12,6 +12,10 @@ import { toast } from "sonner";
 import { PageHeader, StatCard, Badge, SectionCard, ModalShell, EmptyState } from "@/components/shared/ui";
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { TempPasswordDialog, type IssuedLogin } from "@/components/shared/TempPasswordDialog";
+import { AccessPicker, AccessChips } from "@/components/admin/AccessPicker";
+import type { Workspace } from "@/lib/types";
+import { SelectOrOther } from "@/components/shared/SelectOrOther";
+import { STAFF_DEPARTMENTS, STAFF_LOCATIONS, designationGroups, uniqueValues } from "@/lib/team-options";
 
 const ROLES = ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN", "TA_MANAGER", "TA_RECRUITER", "AGENT", "EMPLOYEE"] as const;
 
@@ -38,6 +42,8 @@ export default function TeamPage() {
         designation: "Recruiter / Talent Partner",
         reportingTo: "",
         location: "",
+        workspaceAccess: null as Workspace[] | null,
+        pageAccess: null as string[] | null,
     });
 
     const { data: team = [], isLoading } = useQuery<any[]>({
@@ -69,7 +75,7 @@ export default function TeamPage() {
             setForm({
                 name: "", email: "", phone: "", role: "TA_RECRUITER",
                 department: "Talent Acquisition", designation: "Recruiter / Talent Partner",
-                reportingTo: "", location: "",
+                reportingTo: "", location: "", workspaceAccess: null, pageAccess: null,
             });
             qc.invalidateQueries({ queryKey: ["team"] });
         },
@@ -101,6 +107,12 @@ export default function TeamPage() {
     const taCount = list.filter((u) => u.role.startsWith("TA_") && u.status === "ACTIVE").length;
     const agentCount = list.filter((u) => u.role === "AGENT" && u.status === "ACTIVE").length;
     const suspendedCount = list.filter((u) => ["SUSPENDED", "EXITED"].includes(u.status)).length;
+
+    // Dropdown choices: the ready-made lists plus anything already on someone's record
+    const departmentOptions = uniqueValues(STAFF_DEPARTMENTS, list.map((u) => u.department));
+    const locationOptions = uniqueValues(STAFF_LOCATIONS, list.map((u) => u.location));
+    const designationsInUse = list.map((u) => u.designation);
+    const fieldCls = "w-full mt-1 p-2.5 text-xs bg-neutral-50 border border-neutral-200 rounded-xl";
 
     // Distinct departments
     const departments = ["ALL", "Talent Acquisition", "Human Resources", "Leadership", "Operations", "Finance", "Field"];
@@ -335,6 +347,9 @@ export default function TeamPage() {
                                         </p>
                                     </div>
 
+                                    {/* Sections this person can open */}
+                                    <AccessChips workspaces={u.workspaces} custom={!!u.workspaceAccess} pageAccess={u.pageAccess} />
+
                                     {/* Operational Workload Strip */}
                                     <div className="grid grid-cols-3 gap-1.5 text-center py-2 bg-neutral-50/70 rounded-xl border border-neutral-100 text-xs">
                                         <div>
@@ -390,6 +405,7 @@ export default function TeamPage() {
                                     <tr className="text-left text-[10px] font-black uppercase tracking-wider text-neutral-400 border-b border-neutral-100 bg-neutral-50/50">
                                         <th className="px-5 py-3.5">Employee</th>
                                         <th className="px-3 py-3.5">Role</th>
+                                        <th className="px-3 py-3.5">Access</th>
                                         <th className="px-3 py-3.5">Department & Team</th>
                                         <th className="px-3 py-3.5">Primary Manager</th>
                                         <th className="px-3 py-3.5">Direct Reports</th>
@@ -414,6 +430,7 @@ export default function TeamPage() {
                                                 </div>
                                             </td>
                                             <td className="px-3 py-3.5"><Badge value={u.role} /></td>
+                                            <td className="px-3 py-3.5"><AccessChips workspaces={u.workspaces} custom={!!u.workspaceAccess} pageAccess={u.pageAccess} /></td>
                                             <td className="px-3 py-3.5 text-neutral-600 font-medium">{u.department} · {u.team}</td>
                                             <td className="px-3 py-3.5 text-neutral-700 font-semibold">{u.reportingToName || "—"}</td>
                                             <td className="px-3 py-3.5 font-bold text-neutral-800">{u.directReportsCount}</td>
@@ -462,33 +479,33 @@ export default function TeamPage() {
                     <div className="space-y-4">
                         <div>
                             <label className="text-xs font-bold text-neutral-700">Designation / Job Title</label>
-                            <input
-                                value={editUser.designation || ""}
-                                onChange={(e) => setEditUser({ ...editUser, designation: e.target.value })}
-                                className="w-full mt-1 p-2.5 text-xs bg-neutral-50 border border-neutral-200 rounded-xl"
+                            <SelectOrOther
+                                value={editUser.designation}
+                                onChange={(v) => setEditUser({ ...editUser, designation: v })}
+                                groups={designationGroups(editUser.department, designationsInUse)}
+                                placeholder="Select designation"
+                                otherPlaceholder="Type the designation"
+                                className={fieldCls}
                             />
                         </div>
                         <div className="grid grid-cols-2 gap-3">
                             <div>
                                 <label className="text-xs font-bold text-neutral-700">Department</label>
-                                <select
-                                    value={editUser.department || "Talent Acquisition"}
-                                    onChange={(e) => setEditUser({ ...editUser, department: e.target.value })}
-                                    className="w-full mt-1 p-2.5 text-xs bg-neutral-50 border border-neutral-200 rounded-xl"
-                                >
-                                    <option value="Talent Acquisition">Talent Acquisition</option>
-                                    <option value="Human Resources">Human Resources</option>
-                                    <option value="Operations">Operations</option>
-                                    <option value="Finance">Finance</option>
-                                    <option value="Field">Field</option>
-                                </select>
+                                <SelectOrOther
+                                    value={editUser.department}
+                                    onChange={(v) => setEditUser({ ...editUser, department: v })}
+                                    options={departmentOptions}
+                                    placeholder="Select department"
+                                    otherPlaceholder="Type the department"
+                                    className={fieldCls}
+                                />
                             </div>
                             <div>
                                 <label className="text-xs font-bold text-neutral-700">System Role</label>
                                 <select
                                     value={editUser.role}
                                     disabled={editUser.id.endsWith("-sa")}
-                                    onChange={(e) => setEditUser({ ...editUser, role: e.target.value })}
+                                    onChange={(e) => setEditUser({ ...editUser, role: e.target.value, workspaceAccess: null, pageAccess: null })}
                                     className="w-full mt-1 p-2.5 text-xs bg-neutral-50 border border-neutral-200 rounded-xl"
                                 >
                                     {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
@@ -509,6 +526,25 @@ export default function TeamPage() {
                                 ))}
                             </select>
                         </div>
+                        <div>
+                            <label className="text-xs font-bold text-neutral-700">Location</label>
+                            <SelectOrOther
+                                value={editUser.location}
+                                onChange={(v) => setEditUser({ ...editUser, location: v })}
+                                options={locationOptions}
+                                placeholder="Select location"
+                                otherPlaceholder="Type the city"
+                                className={fieldCls}
+                            />
+                        </div>
+                        <AccessPicker
+                            role={editUser.role}
+                            key={`${editUser.id}:${editUser.role}`}
+                            value={editUser.workspaceAccess ?? null}
+                            onChange={(v) => setEditUser((cur: typeof editUser) => ({ ...cur, workspaceAccess: v }))}
+                            pages={editUser.pageAccess ?? null}
+                            onPagesChange={(v) => setEditUser((cur: typeof editUser) => ({ ...cur, pageAccess: v }))}
+                        />
                         <div className="flex justify-end gap-2 pt-2">
                             <button
                                 type="button"
@@ -524,6 +560,9 @@ export default function TeamPage() {
                                     department: editUser.department,
                                     role: editUser.role,
                                     reportingTo: editUser.reportingTo,
+                                    location: editUser.location ?? null,
+                                    workspaceAccess: editUser.workspaceAccess ?? null,
+                                    pageAccess: editUser.pageAccess ?? null,
                                 })}
                                 disabled={patchMutation.isPending}
                                 className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-md shadow hover:bg-primary-dark"
@@ -596,11 +635,14 @@ export default function TeamPage() {
                                     />
                                 </div>
                                 <div>
-                                    <label className="text-xs font-bold text-neutral-700">Job Title / Designation</label>
-                                    <input
-                                        value={form.designation}
-                                        onChange={(e) => setForm({ ...form, designation: e.target.value })}
-                                        className="w-full mt-1 p-2.5 text-xs bg-neutral-50 border border-neutral-200 rounded-xl"
+                                    <label className="text-xs font-bold text-neutral-700">Location</label>
+                                    <SelectOrOther
+                                        value={form.location}
+                                        onChange={(v) => setForm({ ...form, location: v })}
+                                        options={locationOptions}
+                                        placeholder="Select location"
+                                        otherPlaceholder="Type the city"
+                                        className={fieldCls}
                                     />
                                 </div>
                             </div>
@@ -610,29 +652,38 @@ export default function TeamPage() {
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
                                     <label className="text-xs font-bold text-neutral-700">Department</label>
-                                    <select
+                                    <SelectOrOther
                                         value={form.department}
-                                        onChange={(e) => setForm({ ...form, department: e.target.value })}
-                                        className="w-full mt-1 p-2.5 text-xs bg-neutral-50 border border-neutral-200 rounded-xl"
-                                    >
-                                        <option value="Talent Acquisition">Talent Acquisition</option>
-                                        <option value="Human Resources">Human Resources</option>
-                                        <option value="Leadership">Leadership</option>
-                                        <option value="Operations">Operations</option>
-                                        <option value="Finance">Finance</option>
-                                        <option value="Field">Field</option>
-                                    </select>
+                                        onChange={(v) => setForm({ ...form, department: v })}
+                                        options={departmentOptions}
+                                        required
+                                        placeholder="Select department"
+                                        otherPlaceholder="Type the department"
+                                        className={fieldCls}
+                                    />
                                 </div>
                                 <div>
                                     <label className="text-xs font-bold text-neutral-700">System Role</label>
                                     <select
                                         value={form.role}
-                                        onChange={(e) => setForm({ ...form, role: e.target.value })}
+                                        onChange={(e) => setForm({ ...form, role: e.target.value, workspaceAccess: null, pageAccess: null })}
                                         className="w-full mt-1 p-2.5 text-xs bg-neutral-50 border border-neutral-200 rounded-xl"
                                     >
                                         {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
                                     </select>
                                 </div>
+                            </div>
+                            <div>
+                                <label className="text-xs font-bold text-neutral-700">Job Title / Designation *</label>
+                                <SelectOrOther
+                                    value={form.designation}
+                                    onChange={(v) => setForm({ ...form, designation: v })}
+                                    groups={designationGroups(form.department, designationsInUse)}
+                                    required
+                                    placeholder="Select designation"
+                                    otherPlaceholder="Type the designation"
+                                    className={fieldCls}
+                                />
                             </div>
                             <div>
                                 <label className="text-xs font-bold text-neutral-700">Primary Reporting Manager</label>
@@ -647,6 +698,14 @@ export default function TeamPage() {
                                     ))}
                                 </select>
                             </div>
+                            <AccessPicker
+                                role={form.role}
+                                key={form.role}
+                                value={form.workspaceAccess}
+                                onChange={(v) => setForm((cur) => ({ ...cur, workspaceAccess: v }))}
+                                pages={form.pageAccess}
+                                onPagesChange={(v) => setForm((cur) => ({ ...cur, pageAccess: v }))}
+                            />
                         </div>
                     )}
 

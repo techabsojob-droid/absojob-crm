@@ -5,6 +5,9 @@ export type UserRole = "SUPER_ADMIN" | "TA_MANAGER" | "TA_RECRUITER" | "AGENT" |
 
 export type UserStatus = "ACTIVE" | "INVITED" | "SUSPENDED" | "EXITED";
 
+/** A section of the CRM a user can open (see src/lib/access.ts). */
+export type Workspace = "ADMIN" | "TA" | "HR" | "FINANCE" | "PORTAL";
+
 export interface Organization {
   id: string;
   name: string;
@@ -31,6 +34,10 @@ export interface User {
   reportingTo?: string | null; // user id
   joinedAt: string;
   deactivatedAt?: string | null;
+  /** Sections set by the Super Admin for this person; null or missing = what their role opens. */
+  workspaceAccess?: Workspace[] | null;
+  /** Pages picked by the Super Admin inside sections (paths from src/lib/page-access.ts); a section with none picked is fully open. */
+  pageAccess?: string[] | null;
   passwordHash?: string | null; // scrypt$salt$hash — set when the user chooses a password
   passwordChangedAt?: string | null;
   // Security (enforced from Settings › Security)
@@ -71,6 +78,14 @@ export interface PhoneInboxItem {
   durationSecs: number;
   direction: "INCOMING" | "OUTGOING" | "MISSED" | "REJECTED";
   match: { kind: "CLIENT"; id: string; label: string } | null;
+  phoneLocation?: CallGeo | null;
+}
+/** Where the recruiter's phone was when a call ended (sent by the Android app, if location is allowed). */
+export interface CallGeo {
+  lat: number;
+  lng: number;
+  accuracyM?: number | null;
+  place?: string | null; // e.g. "Andheri East, Mumbai"
 }
 export interface PhoneSyncState {
   devices: PhoneDevice[];
@@ -220,8 +235,36 @@ export interface JobSlaConfig {
   status: "ON_TRACK" | "AT_RISK" | "OVERDUE" | "COMPLETED";
 }
 
+/** The email a requisition was imported from (Create Job › Import from Gmail). */
+export interface JobSourceEmail {
+  messageId: string; // the email's Message-ID header
+  subject: string;
+  from: string;
+  receivedAt: string | null;
+  importedById: string;
+  /** When one email lists several jobs: which one this is ("#3") and a readable label. */
+  part?: string | null;
+  partLabel?: string | null;
+}
+
+/** One place a job is open in. A job can be open in several (same city or different cities). */
+export interface JobLocation {
+  stateCode: string | null;
+  state: string | null;
+  districtId: string | null;
+  district: string | null;
+  cityId: string | null;
+  city: string | null;
+  locality: string | null;
+  pincode: string | null;
+  /** Openings at this place (optional: blank = not split by location). */
+  openings?: number | null;
+}
+
 export interface JobRequisition {
   id: string;
+  /** Set when the job was created from an email in someone's Gmail. */
+  sourceEmail?: JobSourceEmail | null;
   requisitionCode?: string; // e.g. "REQ-2026-0001", unique per org
   clientRequisitionId?: string | null; // the client's own reference for this opening
   channel?: string | null; // sales channel, e.g. "Bancassurance Channel · Banca NBFC" (SALES_CHANNELS)
@@ -245,6 +288,8 @@ export interface JobRequisition {
   locationCityId?: string | null;
   locationLocality?: string | null;
   locationPincode?: string | null;
+  /** Every place the job is open in, the first being the one in the location* fields above. */
+  locations?: JobLocation[] | null;
   officeAddress?: OfficeAddress | null;
   remoteLocationPreference?: string | null;
   relocationRequired?: boolean;
@@ -753,6 +798,7 @@ export interface CallActivity {
   fromPhone?: boolean;
   phoneCallKey?: string | null;
   feedbackPending?: boolean;
+  phoneLocation?: CallGeo | null; // where the phone was when the call ended
   remarks: string;
   nextAction?: CallNextAction | null;
   followUpDate?: string | null; // YYYY-MM-DD
@@ -815,6 +861,7 @@ export interface ExternalCallLog {
   fromPhone?: boolean; // logged by itself from the recruiter's Android call log
   phoneCallKey?: string | null;
   feedbackPending?: boolean;
+  phoneLocation?: CallGeo | null; // where the phone was when the call ended
   remarks: string;
   nextAction?: CallNextAction | null;
   followUpDate?: string | null;

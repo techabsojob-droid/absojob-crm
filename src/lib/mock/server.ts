@@ -1,5 +1,6 @@
-import { cookies } from "next/headers";
-import type { User } from "@/lib/types";
+import { cookies, headers } from "next/headers";
+import type { User, UserRole } from "@/lib/types";
+import { actingRoles, PATH_HEADER } from "@/lib/access";
 import { SESSION_COOKIE, users } from "./data";
 import { readSession } from "@/lib/session";
 import { maintenanceBlocks, sessionProblem } from "@/lib/security";
@@ -34,8 +35,21 @@ export async function requireRole(...allowed: User["role"][]): Promise<{ user: U
     if (maintenanceBlocks(user)) {
         return { error: new Response(JSON.stringify({ error: "The CRM is in maintenance mode. Please try again later.", code: "MAINTENANCE" }), { status: 503, headers: { "content-type": "application/json" } }) };
     }
-    if (allowed.length > 0 && !allowed.includes(user.role)) {
+    // Per-person access: a section the Super Admin switched off is closed, and in a section
+    // granted on top of the role the person works as that section's role
+    const path = (await headers()).get(PATH_HEADER) ?? "";
+    const roles = actingRoles(user, path);
+    if (roles.length === 0) {
+        return { error: new Response(JSON.stringify({ error: "You don't have access to this section or page. Ask the Super Admin." }), { status: 403, headers: { "content-type": "application/json" } }) };
+    }
+    const role = allowed.length > 0 ? roles.find((r) => allowed.includes(r)) : roles[0];
+    if (!role) {
         return { error: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }) };
     }
-    return { user };
+    return { user: role === user.role ? user : actingAs(user, role) };
+}
+
+/** The same user record, read with another role (writes still go to the record itself). */
+function actingAs(user: User, role: UserRole): User {
+    return new Proxy(user, { get: (target, key, receiver) => (key === "role" ? role : Reflect.get(target, key, receiver)) });
 }

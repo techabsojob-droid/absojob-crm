@@ -11,14 +11,13 @@ import { createHash, randomBytes, randomInt } from "crypto";
 import { nextTaskKey } from "@/lib/tasks";
 import { applications, callActivities, candidates, clients, externalCalls, jobs, tasks, users, addAudit, nextIds } from "./data";
 import { istDay, lastTen } from "@/lib/calls";
-import type { CallActivity, CallStatus, ExternalCallLog, PhoneDevice, PhoneInboxItem, PhoneSyncState, User } from "@/lib/types";
+import type { CallActivity, CallGeo, CallStatus, ExternalCallLog, PhoneDevice, PhoneInboxItem, PhoneSyncState, User } from "@/lib/types";
 
 export const PHONE_ROLES: User["role"][] = ["SUPER_ADMIN", "TA_MANAGER", "TA_RECRUITER"];
 const PAIR_MINS = 10;
 const INBOX_DAYS = 14;
 const INBOX_MAX = 300;
 const MAX_DEVICES = 3;
-const FIRST_SYNC_DAYS = 3; // a newly paired phone sends this much history
 const CLOSED = ["REJECTED", "JOINED", "BACKED_OUT", "NOT_INTERESTED", "WITHDRAWN"];
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -52,7 +51,7 @@ export function pairDevice(code: string, deviceName: string) {
     const device: PhoneDevice = {
         id: `dev-${randomBytes(4).toString("hex")}`, name: deviceName.trim().slice(0, 60) || "Android phone",
         tokenHash: sha(token), pairedAt: new Date().toISOString(), lastSyncAt: null,
-        lastCallAt: new Date(now - FIRST_SYNC_DAYS * 86400000).toISOString(),
+        lastCallAt: new Date(now).toISOString(), // only calls made after connecting are sent
     };
     // Keep the newest few phones; pairing again on the same phone replaces its old entry
     st.devices = [device, ...st.devices.filter((d) => d.name !== device.name)].slice(0, MAX_DEVICES);
@@ -72,7 +71,18 @@ export function deviceFromRequest(request: Request) {
     return null;
 }
 
-export interface PhoneCallIn { number: string; name: string | null; type: number; date: number; durationSecs: number }
+export interface PhoneCallIn { number: string; name: string | null; type: number; date: number; durationSecs: number; geo: CallGeo | null }
+
+/** The phone's location for a call, if it sent a sane one. */
+export function parseGeo(v: unknown): CallGeo | null {
+    const o = (v ?? null) as Record<string, unknown> | null;
+    if (!o || typeof o !== "object") return null;
+    const lat = Number(o.lat), lng = Number(o.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) return null;
+    const acc = Number(o.accuracy ?? o.accuracyM);
+    const place = typeof o.place === "string" ? o.place.trim().slice(0, 120) || null : null;
+    return { lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5, accuracyM: Number.isFinite(acc) && acc > 0 ? Math.round(acc) : null, place };
+}
 
 /** Parses the app's call list (Android CallLog types: 1 in, 2 out, 3 missed, 5 rejected; others ignored). */
 export function parsePhoneCalls(v: unknown): PhoneCallIn[] {
@@ -86,7 +96,7 @@ export function parsePhoneCalls(v: unknown): PhoneCallIn[] {
         const durationSecs = Math.max(0, Math.min(36000, Math.round(Number(o.duration) || 0)));
         if (lastTen(number).length < 10 || ![1, 2, 3, 5].includes(type) || !Number.isFinite(date) || date > now + 600_000 || date < now - 60 * 86400000) return [];
         const name = o.name ? String(o.name).trim().slice(0, 80) || null : null;
-        return [{ number, name, type, date, durationSecs }];
+        return [{ number, name, type, date, durationSecs, geo: parseGeo(o.location) }];
     });
 }
 
@@ -136,7 +146,7 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
                 id: nextIds.call(), orgId: u.orgId, candidateId: cand.id, applicationId: app?.id ?? null, jobId: app?.jobId ?? null,
                 recruiterId: u.id, calledAt, durationMins: minsOf(c.durationSecs), callType, callStatus: statusOf(c),
                 purpose: cand.status === "NEW" || app?.stage === "SOURCED" ? "INITIAL_SCREENING" : "FOLLOW_UP",
-                remarks: remarkOf(c), fromPhone: true, phoneCallKey: key, feedbackPending: c.durationSecs > 0,
+                remarks: remarkOf(c), fromPhone: true, phoneCallKey: key, feedbackPending: c.durationSecs > 0, phoneLocation: c.geo,
                 followUpTaskId: null, createdAt: nowIso,
             };
             // They called and nobody picked up: a call-back reminder, unless one is already open
@@ -172,7 +182,7 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
                 currentCompany: prev.currentCompany ?? null, currentDesignation: prev.currentDesignation ?? null,
                 totalExperienceYears: prev.totalExperienceYears ?? null, skills: prev.skills ?? [], jobId: prev.jobId ?? null,
                 calledAt, durationMins: minsOf(c.durationSecs), callType, callStatus: statusOf(c), purpose: "FOLLOW_UP",
-                remarks: remarkOf(c), fromPhone: true, phoneCallKey: key, feedbackPending: c.durationSecs > 0, followUpTaskId: null, createdAt: nowIso,
+                remarks: remarkOf(c), fromPhone: true, phoneCallKey: key, feedbackPending: c.durationSecs > 0, phoneLocation: c.geo, followUpTaskId: null, createdAt: nowIso,
             };
             externalCalls.push(x);
             out.outside++;
@@ -185,7 +195,7 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
         if (!client && c.name && st.skipSavedContacts !== false) { out.skipped++; continue; }
         st.inbox.unshift({
             id: `pin-${randomBytes(4).toString("hex")}`, key, phone: c.number, contactName: c.name, calledAt, durationSecs: c.durationSecs,
-            direction: directionOf(c.type), match: client ? { kind: "CLIENT", id: client.id, label: `${client.contactPerson} (${client.companyName})` } : null,
+            direction: directionOf(c.type), phoneLocation: c.geo, match: client ? { kind: "CLIENT", id: client.id, label: `${client.contactPerson} (${client.companyName})` } : null,
         });
         out.review++;
     }
@@ -250,4 +260,42 @@ export function phoneQueue(u: User) {
         })),
     ];
     return known.sort((a, b) => b.calledAt.localeCompare(a.calledAt));
+}
+
+export const QUICK_OUTCOMES = {
+    INTERESTED: { interest: "INTERESTED", note: "Interested (quick update after the phone call).", next: "FOLLOW_UP", days: 1 },
+    MAYBE: { interest: "MAYBE", note: "Not sure yet (quick update after the phone call).", next: "CALL_BACK", days: 2 },
+    NOT_INTERESTED: { interest: "NOT_INTERESTED", note: "Not interested (quick update after the phone call).", next: "NO_ACTION", days: null },
+    CALL_BACK: { interest: "NOT_DISCUSSED", note: "Asked to call back later (quick update after the phone call).", next: "CALL_BACK", days: 1 },
+} as const;
+export type QuickOutcome = keyof typeof QUICK_OUTCOMES;
+
+/** One tap on a call the phone logged by itself: interest, a short note and a reminder, without the full form. */
+export function quickPhoneOutcome(u: User, id: string, outcome: QuickOutcome, note?: string | null) {
+    const o = QUICK_OUTCOMES[outcome];
+    const call = callActivities.find((c) => c.id === id && c.recruiterId === u.id && c.fromPhone && c.feedbackPending)
+        ?? externalCalls.find((c) => c.id === id && c.recruiterId === u.id && c.fromPhone && c.feedbackPending);
+    if (!call) return null;
+    const nowIso = new Date().toISOString();
+    const isCand = "candidateId" in call;
+    const name = isCand ? candidates.find((c) => c.id === call.candidateId)?.name ?? "candidate" : call.personName;
+    call.callStatus = "CONNECTED";
+    call.candidateInterest = o.interest;
+    call.remarks = note?.trim() ? `${note.trim().slice(0, 1000)}` : o.note;
+    call.nextAction = o.next;
+    call.feedbackPending = false;
+    call.followUpDate = o.days == null ? null : istDay(new Date(Date.now() + o.days * 86400000).toISOString());
+    if (call.followUpDate && !call.followUpTaskId) {
+        call.followUpTaskId = nextIds.task();
+        const app = isCand && call.applicationId ? applications.find((a) => a.id === call.applicationId) : undefined;
+        tasks.push({
+            id: call.followUpTaskId, orgId: u.orgId, key: nextTaskKey(tasks, u.orgId), type: "FOLLOW_UP", status: "TODO",
+            labels: isCand ? ["candidate", "call"] : ["external-call", "call"], watcherIds: [],
+            relatedType: isCand ? "CANDIDATE" : null, relatedId: isCand ? call.candidateId : call.id,
+            assignedToId: u.id, createdById: u.id, title: `${outcome === "INTERESTED" ? "Follow up with" : "Call back"} ${name}`,
+            description: call.remarks.slice(0, 500), dueDate: call.followUpDate, priority: outcome === "CALL_BACK" ? "HIGH" : "MEDIUM",
+            linkedApplicationId: app?.id ?? null, completed: false, completedAt: null, createdAt: nowIso,
+        });
+    }
+    return call;
 }

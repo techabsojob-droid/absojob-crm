@@ -1,7 +1,7 @@
 // ─── Requisition create / update from the wizard (server) ─────
 import { NextResponse } from "next/server";
 import { defaultSlaDays } from "@/lib/org-settings";
-import type { JobAssignmentRecord, JobOpeningItem, JobRequisition, User } from "@/lib/types";
+import type { JobAssignmentRecord, JobOpeningItem, JobRequisition, JobSourceEmail, User } from "@/lib/types";
 import { approvals, organizationSettingsSeed, users, nextIds } from "@/lib/mock/data";
 import { canCreateForClient, createApproval, isRecruitmentManager, notifyJobAssignment } from "@/lib/mock/pipeline";
 import { creditStatusOf } from "@/lib/mock/fin/receivables";
@@ -33,7 +33,7 @@ function openApproval(job: JobRequisition, me: User) {
         orgId: me.orgId, requester: me, type: "JOB_REQUISITION",
         title: `New requisition: ${job.requisitionCode} ${job.title}`, priority: job.priority,
         relatedRecordType: "JOB", relatedRecordId: job.id, relatedRecordName: job.title,
-        description: `${job.openings} opening(s) · ${job.location || "location TBD"} · ₹${job.salaryMinLpa}-${job.salaryMaxLpa} LPA`,
+        description: `${job.openings} opening(s) · ${job.location || "location TBD"} · ${job.salaryMinLpa || job.salaryMaxLpa ? `₹${job.salaryMinLpa}-${job.salaryMaxLpa} LPA` : "salary TBD"}`,
         requestedById: me.id,
     }, ["TA_MANAGER", "SUPER_ADMIN"]);
 }
@@ -47,12 +47,31 @@ function assignmentRecords(primaryId: string | null | undefined, secondary: stri
     return out;
 }
 
+/** The email a job is being imported from (Quick Create › Import from Gmail), if valid. */
+function sourceEmailOf(raw: unknown, me: User): JobSourceEmail | null {
+    if (!raw || typeof raw !== "object") return null;
+    const r = raw as Record<string, unknown>;
+    const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+    const messageId = text(r.messageId, 300);
+    if (!messageId) return null;
+    const received = text(r.receivedAt, 40);
+    const part = text(r.part, 20);
+    return {
+        ...(part ? { part, partLabel: text(r.partLabel, 200) || null } : {}),
+        messageId,
+        subject: text(r.subject, 300),
+        from: text(r.from, 200),
+        receivedAt: received && !Number.isNaN(Date.parse(received)) ? new Date(received).toISOString() : null,
+        importedById: me.id,
+    };
+}
+
 // ── Create ──
 export async function createRequisition(me: User, body: Record<string, unknown>) {
     if (!canCreateRequisition(me.role)) return NextResponse.json({ error: "Only a TA Manager or Super Admin can create requisitions" }, { status: 403 });
     const intent: WizardIntent = body.intent === "draft" ? "draft" : "submit";
     const manager = isRecruitmentManager(me);
-    const { errors, warnings, values: v, location } = parseRequisition(body, { me, manager, strict: intent !== "draft" });
+    const { errors, warnings, values: v, locations } = parseRequisition(body, { me, manager, strict: intent !== "draft" });
     if (Object.keys(errors).length) return invalid(errors);
     if (!canCreateForClient(me, v.clientId)) return invalid({ clientId: "This client is not assigned to you" });
 
@@ -61,10 +80,18 @@ export async function createRequisition(me: User, body: Record<string, unknown>)
         return NextResponse.json({ error: `Client is on credit hold (${credit.reasons.join("; ")}). Finance must clear it before new requisitions.` }, { status: 423 });
     }
     const orgJobs = await getJobsFromDb(me.orgId);
-    const duplicate = intent === "submit" ? findDuplicate(orgJobs, v) : undefined;
+    // The same email imported twice is the clearest duplicate of all
+    const sourceEmail = sourceEmailOf(body.sourceEmail, me);
+    // Same email (and, for an email listing several jobs, the same job in it)
+    const fromSameEmail = sourceEmail
+        ? orgJobs.find((j) => j.sourceEmail?.messageId === sourceEmail.messageId && (j.sourceEmail?.part ?? "") === (sourceEmail.part ?? "") && !CLOSED.includes(j.status))
+        : undefined;
+    const duplicate = fromSameEmail ?? (intent === "submit" ? findDuplicate(orgJobs, v) : undefined);
     if (duplicate && !body.allowDuplicate) {
         return NextResponse.json({
-            error: `Possible duplicate: ${duplicate.requisitionCode ?? duplicate.id} "${duplicate.title}" for this client and location is still ${duplicate.status.replace(/_/g, " ").toLowerCase()}.`,
+            error: fromSameEmail
+                ? `A job was already created from this email: ${duplicate.requisitionCode ?? duplicate.id} "${duplicate.title}" (${duplicate.status.replace(/_/g, " ").toLowerCase()}).`
+                : `Possible duplicate: ${duplicate.requisitionCode ?? duplicate.id} "${duplicate.title}" for this client and location is still ${duplicate.status.replace(/_/g, " ").toLowerCase()}.`,
             duplicate: { id: duplicate.id, requisitionCode: duplicate.requisitionCode ?? null, title: duplicate.title, status: duplicate.status, openings: duplicate.openings, filled: duplicate.filled },
         }, { status: 409 });
     }
@@ -108,11 +135,12 @@ export async function createRequisition(me: User, body: Record<string, unknown>)
         }],
         assignmentHistory: assignmentRecords(primary, team, me, now),
         updatedById: me.id,
+        sourceEmail,
         createdAt: now,
         updatedAt: now,
     };
     const saved = await createJobInDb(job);
-    rememberLocality(me.orgId, me.id, location);
+    for (const l of locations) rememberLocality(me.orgId, me.id, l);
 
     if (saved.status === "PENDING_APPROVAL") openApproval(saved, me);
     else if (saved.status === "APPROVED") notifyJobAssignment(saved, [], me);
@@ -121,7 +149,7 @@ export async function createRequisition(me: User, body: Record<string, unknown>)
         orgId: me.orgId, actorUserId: me.id, actorRole: me.role,
         action: status === "DRAFT" ? "JOB_DRAFTED" : status === "PENDING_APPROVAL" ? "JOB_REQUESTED" : "JOB_CREATED",
         entity: "JobRequisition", entityId: saved.id,
-        detail: `${saved.requisitionCode} ${saved.title} (${saved.openings} opening(s)) — ${status.replace(/_/g, " ").toLowerCase()}${duplicate ? ` despite possible duplicate ${duplicate.requisitionCode ?? duplicate.id}` : ""}`,
+        detail: `${saved.requisitionCode} ${saved.title} (${saved.openings} opening(s)) — ${status.replace(/_/g, " ").toLowerCase()}${duplicate ? ` despite possible duplicate ${duplicate.requisitionCode ?? duplicate.id}` : ""}${sourceEmail ? ` · imported from email "${sourceEmail.subject}" (${sourceEmail.from})` : ""}`,
     });
     return NextResponse.json({ ...saved, warnings }, { status: 201 });
 }
@@ -131,7 +159,7 @@ const TRACKED: (keyof JobRequisition)[] = [
     "title", "clientId", "clientRequisitionId", "department", "channel", "jobCategory", "employmentType", "requisitionType", "replacementFor", "openings", "priority",
     "experienceMinYears", "experienceMaxYears", "salaryType", "salaryAmountMin", "salaryAmountMax", "noticePeriodPreference", "joiningPreference",
     "skills", "preferredSkills", "minimumQualification", "preferredQualification", "certifications", "description", "responsibilities", "additionalRequirements",
-    "workMode", "locationStateCode", "locationDistrictId", "locationCityId", "locationLocality", "locationPincode", "officeAddress", "remoteLocationPreference",
+    "workMode", "locationStateCode", "locationDistrictId", "locationCityId", "locationLocality", "locationPincode", "locations", "officeAddress", "remoteLocationPreference",
     "relocationRequired", "travelRequired", "primaryRecruiterId", "assignedTas", "hiringManagerName", "accountManagerId", "recruiterTeam",
     "targetCloseDate", "targetJoiningDate", "interviewRounds", "hiringReason", "internalNotes",
     "clientContactName", "clientContactEmail", "clientContactPhone", "billingType", "placementFeePct", "contractType", "replacementGuaranteeDays", "commercialNotes",
@@ -149,7 +177,7 @@ export async function updateRequisition(me: User, existing: JobRequisition, body
     if (intent === "submit" && existing.status !== "DRAFT") return NextResponse.json({ error: "This requisition has already been submitted" }, { status: 422 });
     if (intent === "submit" && !canCreateRequisition(me.role)) return NextResponse.json({ error: "Only a TA Manager or Super Admin can submit requisitions" }, { status: 403 });
 
-    const { errors, warnings, values: v, location } = parseRequisition(body, { me, manager, strict: intent !== "draft", existing });
+    const { errors, warnings, values: v, locations } = parseRequisition(body, { me, manager, strict: intent !== "draft", existing });
     if (Object.keys(errors).length) return invalid(errors);
     if (v.clientId !== existing.clientId) {
         if (!canCreateForClient(me, v.clientId)) return invalid({ clientId: "This client is not assigned to you" });
@@ -226,7 +254,7 @@ export async function updateRequisition(me: User, existing: JobRequisition, body
 
     const ok = await updateJobInDb(existing.id, me.orgId, updates);
     if (!ok) return NextResponse.json({ error: "Requisition not found" }, { status: 404 });
-    rememberLocality(me.orgId, me.id, location);
+    for (const l of locations) rememberLocality(me.orgId, me.id, l);
     const saved = (await getJobsFromDb(me.orgId)).find((j) => j.id === existing.id)!;
     if (intent === "submit") {
         if (saved.status === "PENDING_APPROVAL") openApproval(saved, me);

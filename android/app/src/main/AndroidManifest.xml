@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Only the call log (number, time, length, direction). No recordings, SMS or contacts. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- Optional: where the phone was when a call ended (the recruiter can turn it off in the app) -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <!-- To ask once that the phone doesn't stop the app in the background (calls sync by themselves) -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
@@ -13,7 +17,7 @@
         android:icon="@android:drawable/sym_action_call"
         android:label="AbsoJob Calls"
         android:networkSecurityConfig="@xml/network_security"
-        android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
             android:exported="true">
