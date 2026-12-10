@@ -1,5 +1,6 @@
 "use client";
 
+import { useJobEmailWatch } from "./job-email-store";
 import { useEffect, useState } from "react";
 import { useFoldedNav } from "./useFoldedNav";
 import WorkspaceSwitcher from "./WorkspaceSwitcher";
@@ -9,6 +10,7 @@ import { ArrowUpRight, ChevronDown, ChevronsLeft, ChevronsRight, LogOut, X } fro
 import type { LucideIcon } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { roleHome } from "@/lib/types";
+import { navAllowed } from "@/lib/access";
 
 export interface NavItem {
     label: string;
@@ -16,7 +18,7 @@ export interface NavItem {
     icon: LucideIcon | any;
     href: string;
     badge?: number | string;
-    badgeKey?: "requisitions" | "pipeline" | "candidates" | "interviews" | "tasks" | "approvals" | "dataQuality" | "overdueInvoices" | "toBill" | "expensesPending" | "payrollAwaiting";
+    badgeKey?: "requisitions" | "pipeline" | "candidates" | "interviews" | "tasks" | "approvals" | "dataQuality" | "overdueInvoices" | "toBill" | "expensesPending" | "payrollAwaiting" | "newJobEmails";
     badgeTone?: "red" | "amber" | "emerald" | "blue" | "neutral";
     tooltipHint?: string;
     /** Opens another workspace (its own menu replaces this one). */
@@ -56,9 +58,15 @@ export function activeHref(pathname: string, groups: NavGroup[]): string | null 
 export default function Sidebar({ items, groups, collapsed, onToggle, mobileOpen = false, onCloseMobile }: SidebarProps) {
     const pathname = usePathname() ?? "";
     const { user, logout } = useAuth();
-    const resolvedGroups: NavGroup[] = groups || (items ? [{ items }] : []);
+    // Only pages this person can open (the Super Admin may have limited them to some pages)
+    const resolvedGroups: NavGroup[] = (groups || (items ? [{ items }] : []))
+        .map((g) => ({ ...g, items: g.items.filter((i) => navAllowed(user, i.href)) }))
+        .filter((g) => g.items.length > 0);
     const current = activeHref(pathname, resolvedGroups);
-    const [badges, setBadges] = useState<Badges>({});
+    const [serverBadges, setBadges] = useState<Badges>({});
+    // New job emails in the manager's Gmail (filled by GmailJobWatcher, no extra request here)
+    const jobEmails = useJobEmailWatch();
+    const badges: Badges = { ...serverBadges, newJobEmails: jobEmails.count };
 
     // Live counts, refreshed in the background; the sidebar never waits on them
     useEffect(() => {
@@ -98,7 +106,7 @@ export default function Sidebar({ items, groups, collapsed, onToggle, mobileOpen
             >
                 {/* Brand */}
                 <div className={`h-[var(--topbar-height)] shrink-0 flex items-center border-b border-white/[0.07] ${narrow ? "justify-center" : "px-5 gap-3"}`}>
-                    <Link href={user?.role ? roleHome(user.role) : "/login"} className="flex items-center gap-3 min-w-0" aria-label="AbsoJob home">
+                    <Link href={user?.role ? user.home ?? roleHome(user.role) : "/login"} className="flex items-center gap-3 min-w-0" aria-label="AbsoJob home">
                         <span className="w-8 h-8 rounded-md bg-accent text-white flex items-center justify-center text-[13px] font-bold tracking-tight shrink-0">AJ</span>
                         {!narrow && (
                             <span className="min-w-0 leading-tight">

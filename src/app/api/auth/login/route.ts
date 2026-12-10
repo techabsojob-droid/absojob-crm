@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import { MOCK_PASSWORD, SESSION_COOKIE, addAudit, organizations, users } from '@/lib/mock/data'
 import type { User } from '@/lib/types'
 import { dbEnabled } from '@/lib/db/sync'
-import { roleHome } from '@/lib/types'
+import { userHome } from '@/lib/access'
 import { signToken, verifyToken } from '@/lib/session'
 import { verifyPassword } from '@/lib/password'
 import { dbErrorResponse, syncRequest } from '@/lib/db/request'
@@ -57,7 +57,7 @@ async function signIn(user: User) {
     user.lockedUntil = null
     const response = NextResponse.json({
         success: true,
-        redirect: maintenanceBlocks(user) ? '/maintenance' : roleHome(user.role),
+        redirect: maintenanceBlocks(user) ? '/maintenance' : userHome(user),
         user: { id: user.id, email: user.email, role: user.role },
     })
     const cookie = await issueSessionCookie(user)

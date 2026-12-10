@@ -178,7 +178,7 @@ create table if not exists crm.integration_services (
   id                  text not null,
   org_id              text not null,
   name                text,
-  category            text, -- COMMUNICATION | RECRUITMENT | CALENDAR | STORAGE | FINANCE | TECHNICAL
+  category            text, -- FINANCE | COMMUNICATION | RECRUITMENT | CALENDAR | STORAGE | TECHNICAL
   provider            text,
   status              text, -- CONNECTED | DISCONNECTED | ERROR | NEEDS_ATTENTION
   connected_account   text,

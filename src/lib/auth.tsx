@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import type { UserRole } from "@/lib/types";
+import type { UserRole, Workspace } from "@/lib/types";
 
 export interface User {
     id: string;
@@ -11,6 +11,16 @@ export interface User {
     email: string;
     role: UserRole;
     avatar?: string;
+    /** Sections this person can open. */
+    workspaces?: Workspace[];
+    /** The role they act as in each of those sections (differs where the Super Admin granted a section). */
+    sectionRoles?: Partial<Record<Workspace, UserRole>>;
+    /** Where they land after sign-in. */
+    home?: string;
+    /** Pages picked inside limited sections (null = every page of their sections). */
+    pageAccess?: string[] | null;
+    /** Where each section opens for them. */
+    sectionHomes?: Partial<Record<Workspace, string>>;
 }
 
 interface AuthContextType {

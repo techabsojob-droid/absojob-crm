@@ -1,17 +1,26 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
-import RequisitionWizard from "@/components/ta/requisition/RequisitionWizard";
+import RequisitionWizard, { type RequisitionFormValues } from "@/components/ta/requisition/RequisitionWizard";
+import QuickJobForm from "@/components/ta/requisition/QuickJobForm";
+import EmailJobPreview from "@/components/ta/requisition/EmailJobPreview";
+import type { ImportedEmail } from "@/components/ta/requisition/GmailImportDialog";
 import { useAuth } from "@/lib/auth";
 import { canCreateRequisition } from "@/lib/access";
 
 function NewRequisition() {
     const { user, loading } = useAuth();
-    // ?from=<jobId> starts a copy of an existing requisition
-    const from = useSearchParams().get("from") ?? undefined;
+    const params = useSearchParams();
+    // ?from=<jobId> starts a copy of an existing requisition; ?full=1 opens the full form
+    const from = params.get("from") ?? undefined;
+    // Quick Create by default; "Full form" switches over with what was typed.
+    // A job email picked in Gmail is shown as a full preview first; "Edit" opens it in the full form.
+    const [full, setFull] = useState<{ initial?: Partial<RequisitionFormValues>; sourceEmail?: ImportedEmail["sourceEmail"] } | null>(params.get("full") ? {} : null);
+    const [fromEmail, setFromEmail] = useState<ImportedEmail | null>(null);
+    const top = () => window.scrollTo({ top: 0 });
     if (loading || !user) return null;
     if (!canCreateRequisition(user.role)) {
         return (
@@ -23,9 +32,27 @@ function NewRequisition() {
             </div>
         );
     }
-    return <RequisitionWizard key={from ?? "new"} duplicateOf={from} />;
+    if (from) return <RequisitionWizard key={from} duplicateOf={from} />;
+    if (full) return <RequisitionWizard key="full" initial={full.initial} sourceEmail={full.sourceEmail} />;
+    if (fromEmail) {
+        return (
+            <EmailJobPreview
+                key={fromEmail.sourceEmail.messageId}
+                imported={fromEmail}
+                onBack={() => { setFromEmail(null); top(); }}
+                onEdit={(initial, sourceEmail) => { setFull({ initial, sourceEmail }); setFromEmail(null); top(); }}
+            />
+        );
+    }
+    return <QuickJobForm openGmail={!!params.get("gmail")} onFullForm={(initial) => { setFull({ initial }); top(); }} onFromEmail={(r) => { setFromEmail(r); top(); }} />;
+}
+
+/** A new "?gmail=…" (the "Create job" button on a new-email toast) starts over with the Gmail list open. */
+function Keyed() {
+    const params = useSearchParams();
+    return <NewRequisition key={params.get("gmail") ?? ""} />;
 }
 
 export default function NewRequisitionPage() {
-    return <Suspense fallback={null}><NewRequisition /></Suspense>;
+    return <Suspense fallback={null}><Keyed /></Suspense>;
 }

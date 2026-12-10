@@ -10,7 +10,7 @@ import { PageHeader, StatCard, Badge, SectionCard, ModalShell, EmptyState } from
 import { SkeletonPulse } from "@/components/shared/UIStates";
 import { inputCls } from "@/components/finance/kit";
 import {
-    CallForm, CallDetails, CallHistory, callLabel, callPrefillFrom, type CallPrefill, CALL_INTEREST, CALL_NEXT_ACTION, CALL_PURPOSE, CALL_STATUS,
+    CallForm, CallDetails, CallHistory, CallPlace, callLabel, callPrefillFrom, type CallPrefill, CALL_INTEREST, CALL_NEXT_ACTION, CALL_PURPOSE, CALL_STATUS,
     QUICK_FILTERS, QuickFilterChips, type QuickFilter, type Call, type CallAppOption,
 } from "@/components/ta/CallLog";
 import { AddToDatabaseDialog, LEAD_SOURCES, OutsideCallDialog, type OutsideCall } from "@/components/ta/OutsideCalls";
@@ -277,6 +277,7 @@ function TaCallsPage() {
                                             </td>
                                             <td className="px-2 py-2.5 max-w-[240px]">
                                                 <p className="text-neutral-700 line-clamp-2">{c.callOutcome || c.remarks}</p>
+                                                {c.phoneLocation && <CallPlace g={c.phoneLocation} compact />}
                                             </td>
                                             <td className="px-2 py-2.5 whitespace-nowrap">
                                                 {c.nextAction ? <p className="font-semibold text-primary">{callLabel(CALL_NEXT_ACTION, c.nextAction)}</p> : <span className="text-neutral-300">—</span>}

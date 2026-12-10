@@ -10,7 +10,6 @@ import org.json.JSONObject
 /** Reads new calls from the phone's call log and sends them to the CRM in batches. */
 object CallSync {
     private const val BATCH = 300
-    private const val FIRST_DAYS = 3L
 
     class Result(val sent: Int, val candidates: Int, val outside: Int, val review: Int)
 
@@ -25,17 +24,28 @@ object CallSync {
         val status = Api.request(store.server, "/api/phone/calls", "GET", token, null)
         store.userName = status.optJSONObject("user")?.optString("name") ?: store.userName
         var since = maxOf(store.since, Api.millis(status.optString("since")))
-        if (since == 0L) since = System.currentTimeMillis() - FIRST_DAYS * 86_400_000L
+        // Only calls made after connecting: never the phone's older history
+        if (since == 0L) { since = System.currentTimeMillis(); store.since = since }
+        val places = HashMap<String, String?>()
+        var fix: android.location.Location? = null
+        var fixTried = false
 
         var sent = 0; var cand = 0; var outside = 0; var review = 0
         while (true) {
             val batch = read(ctx, since)
             if (batch.length() == 0) break
+            // Location only when there are calls to send (and only once per sync), to save battery
+            if (!fixTried) { fixTried = true; fix = Loc.current(ctx) }
+            for (i in 0 until batch.length()) {
+                val call = batch.getJSONObject(i)
+                Loc.forCall(ctx, fix, call.getLong("date") + call.getLong("duration") * 1000, places)?.let { call.put("location", it) }
+            }
             val r = Api.request(store.server, "/api/phone/calls", "POST", token, JSONObject().put("calls", batch))
             sent += batch.length()
             cand += r.optInt("candidates"); outside += r.optInt("outside"); review += r.optInt("review")
             since = batch.getJSONObject(batch.length() - 1).getLong("date")
             store.since = since
+            store.addRecent(batch)
             if (batch.length() < BATCH) break
         }
         store.lastSync = System.currentTimeMillis()

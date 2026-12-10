@@ -12,12 +12,8 @@ interface City { id: string; districtId: string; name: string }
 interface Place { locality: string; pincode: string; city: City; district: District; state: State; custom?: boolean }
 interface PinInfo { pincode: string; known: boolean; districts: { id: string; name: string; stateCode: string; stateName: string }[]; localities: Place[] }
 
-export interface LocationValue {
-    locationStateCode: string; locationStateName: string;
-    locationDistrictId: string; locationDistrictName: string;
-    locationCityId: string; locationCityName: string;
-    locationLocality: string; locationPincode: string;
-}
+import type { LocationValue } from "./location-fields";
+export type { LocationValue };
 export const EMPTY_LOCATION: LocationValue = {
     locationStateCode: "", locationStateName: "", locationDistrictId: "", locationDistrictName: "",
     locationCityId: "", locationCityName: "", locationLocality: "", locationPincode: "",

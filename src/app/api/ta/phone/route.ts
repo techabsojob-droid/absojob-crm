@@ -5,7 +5,7 @@ import { requireRole } from "@/lib/mock/server";
 import { addAudit } from "@/lib/mock/data";
 import { bad, body } from "@/lib/mock/fin/http";
 import { lastTen } from "@/lib/calls";
-import { PHONE_ROLES, newPairingCode, phoneInbox, phoneQueue, phoneState, wipePhoneData } from "@/lib/mock/phone-sync";
+import { PHONE_ROLES, QUICK_OUTCOMES, newPairingCode, phoneInbox, phoneQueue, phoneState, quickPhoneOutcome, wipePhoneData, type QuickOutcome } from "@/lib/mock/phone-sync";
 
 /**
  * Where the Android app can be downloaded: NEXT_PUBLIC_CALLS_APK_URL (a full https link, or a path under public/),
@@ -43,6 +43,7 @@ export async function GET() {
  *   { action: "code" }                                   a new 6-digit code to type into the app
  *   { action: "ignore", id | phone }                      drop a call (or every call with that number) from the list
  *   { action: "settings", skipSavedContacts }
+ *   { action: "quick", id, outcome, note? }             one-tap result for a call the phone logged (INTERESTED | MAYBE | NOT_INTERESTED | CALL_BACK)
  *   { action: "wipe" }                                    delete everything the phone sent that I haven't worked on
  */
 export async function POST(request: Request) {
@@ -64,6 +65,14 @@ export async function POST(request: Request) {
     if (b.action === "settings") {
         st.skipSavedContacts = b.skipSavedContacts !== false;
         return NextResponse.json({ ok: true, skipSavedContacts: st.skipSavedContacts });
+    }
+
+    if (b.action === "quick") {
+        const outcome = String(b.outcome ?? "") as QuickOutcome;
+        if (!(outcome in QUICK_OUTCOMES)) return bad("Unknown result");
+        const call = quickPhoneOutcome(me, String(b.id ?? ""), outcome, typeof b.note === "string" ? b.note : null);
+        if (!call) return bad("That call was already updated or is not yours", 404);
+        return NextResponse.json({ ok: true, followUpDate: call.followUpDate ?? null });
     }
 
     if (b.action === "wipe") return NextResponse.json({ ok: true, ...wipePhoneData(me) });

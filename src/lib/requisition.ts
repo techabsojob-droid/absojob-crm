@@ -3,10 +3,11 @@
 // a title and client (anything else entered must still be well-formed); submitting
 // checks every required field, the location hierarchy and the work-mode rules.
 
-import type { JobRequisition, User } from "@/lib/types";
+import type { JobLocation, JobRequisition, User } from "@/lib/types";
 import { clients, users } from "@/lib/mock/data";
 import { validRecruiters } from "@/lib/mock/pipeline";
-import { validateLocation, type WorkModeValue } from "@/lib/geo/india";
+import { validateLocation, type ResolvedLocation, type WorkModeValue } from "@/lib/geo/india";
+import { MAX_JOB_LOCATIONS, jobLocations, locationsLabel, placeLabel } from "@/lib/job-locations";
 import {
     BILLING_TYPES, CONTRACT_TYPES, EMPLOYMENT_TYPES, HIRING_REASONS, JOB_CATEGORIES, JOINING_TIMELINES, LEGACY_EMPLOYMENT_TYPES, NOTICE_PERIODS,
     PRIORITIES, QUALIFICATIONS, REQUISITION_TYPES, SALARY_TYPES, WORK_MODES, keys, toLpa,
@@ -67,8 +68,11 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export type RequisitionValues = Partial<JobRequisition>;
 
 /**
- * Validates the wizard body. `strict` = submitting / creating (all required fields);
- * otherwise a draft (title + client; everything given must still be valid).
+ * Validates the requisition body (full wizard or Quick Create).
+ * Always required: title and client. `strict` (submitting / creating) also needs openings,
+ * employment type, requisition type, priority and work mode (the forms default these) and,
+ * for a replacement, who is being replaced. Everything else is optional and can be added
+ * later by editing, but anything given must still be valid. Not strict = a draft.
  */
 export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; manager: boolean; strict: boolean; existing?: JobRequisition }) {
     const { me, manager, strict, existing } = ctx;
@@ -87,10 +91,8 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     v.clientRequisitionId = str(b.clientRequisitionId, 60);
     v.department = str(b.department, 80) ?? undefined;
     v.channel = str(b.channel, 120);
-    if (strict) need("department", !!v.department, "Department is required");
     v.jobCategory = oneOf(keys(JOB_CATEGORIES), b.jobCategory) ?? undefined;
     if (b.jobCategory && !v.jobCategory) errors.jobCategory = "Unknown job category";
-    if (strict) need("jobCategory", !!v.jobCategory, "Job category is required");
     const empTypes = [...keys(EMPLOYMENT_TYPES), ...LEGACY_EMPLOYMENT_TYPES];
     v.employmentType = oneOf(empTypes, b.employmentType) ?? undefined;
     if (b.employmentType && !v.employmentType) errors.employmentType = "Unknown employment type";
@@ -114,20 +116,18 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     for (const [k, x] of [["experienceMinYears", minExp], ["experienceMaxYears", maxExp]] as const) {
         if (x !== null && (Number.isNaN(x) || x < 0 || x > 50)) errors[k] = "Experience must be between 0 and 50 years";
     }
-    if (strict) { need("experienceMinYears", minExp !== null, "Minimum experience is required"); need("experienceMaxYears", maxExp !== null, "Maximum experience is required"); }
     if (minExp !== null && maxExp !== null && !errors.experienceMinYears && minExp > maxExp) errors.experienceMaxYears = "Maximum experience must be at least the minimum";
     if (minExp !== null && !Number.isNaN(minExp)) v.experienceMinYears = minExp;
     if (maxExp !== null && !Number.isNaN(maxExp)) v.experienceMaxYears = maxExp;
 
     v.salaryType = oneOf(keys(SALARY_TYPES), b.salaryType) ?? undefined;
-    if (strict) need("salaryType", !!v.salaryType, "Salary type is required");
+    if (b.salaryType && !v.salaryType) errors.salaryType = "Unknown salary type";
     const unit = v.salaryType ?? "ANNUAL_CTC";
     const maxFor = unit === "MONTHLY" ? 5_000_000 : unit === "HOURLY" ? 50_000 : 500;
     const minSal = numOrNull(b.salaryAmountMin), maxSal = numOrNull(b.salaryAmountMax);
     for (const [k, x] of [["salaryAmountMin", minSal], ["salaryAmountMax", maxSal]] as const) {
         if (x !== null && (Number.isNaN(x) || x <= 0 || x > maxFor)) errors[k] = unit === "ANNUAL_CTC" ? "Enter the salary in lakhs per annum (e.g. 12.5)" : "Enter a valid amount in rupees";
     }
-    if (strict) { need("salaryAmountMin", minSal !== null, "Minimum salary is required"); need("salaryAmountMax", maxSal !== null, "Maximum salary is required"); }
     if (minSal !== null && maxSal !== null && !errors.salaryAmountMin && !errors.salaryAmountMax && minSal > maxSal) errors.salaryAmountMax = "Maximum salary must be at least the minimum";
     if (minSal !== null && !errors.salaryAmountMin) { v.salaryAmountMin = minSal; v.salaryMinLpa = toLpa(minSal, unit); }
     if (maxSal !== null && !errors.salaryAmountMax) { v.salaryAmountMax = maxSal; v.salaryMaxLpa = toLpa(maxSal, unit); }
@@ -136,7 +136,6 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     v.joiningPreference = oneOf(JOINING_TIMELINES, b.joiningPreference) ?? undefined;
 
     v.skills = tags(b.skills, 30);
-    if (strict) need("skills", v.skills.length > 0, "Add at least one primary skill");
     const primary = new Set(v.skills.map((s) => s.toLowerCase()));
     v.preferredSkills = tags(b.preferredSkills, 30).filter((s) => !primary.has(s.toLowerCase()));
     v.minimumQualification = oneOf(QUALIFICATIONS, b.minimumQualification);
@@ -146,7 +145,6 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     v.certifications = tags(b.certifications, 20, 80);
     v.descriptionHtml = sanitizeHtml(b.descriptionHtml);
     v.description = htmlToText(v.descriptionHtml);
-    if (strict) need("descriptionHtml", v.description.length >= 30, "Write a job description (at least a few lines)");
     v.responsibilitiesHtml = sanitizeHtml(b.responsibilitiesHtml) || null;
     v.responsibilities = v.responsibilitiesHtml ? htmlToText(v.responsibilitiesHtml) : undefined;
     v.additionalRequirements = longStr(b.additionalRequirements, 2000);
@@ -157,26 +155,49 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     if (workMode) v.workMode = workMode;
     const office = (b.officeAddress && typeof b.officeAddress === "object" ? b.officeAddress : {}) as Record<string, unknown>;
     const officeAddress = { building: str(office.building, 120), floor: str(office.floor, 60), street: str(office.street, 160), landmark: str(office.landmark, 120) };
-    const loc = validateLocation(me.orgId, {
-        workMode: workMode ?? "REMOTE",
-        stateCode: str(b.locationStateCode, 4), districtId: str(b.locationDistrictId, 120), cityId: str(b.locationCityId, 180),
-        locality: str(b.locationLocality, 120), pincode: str(b.locationPincode, 10), officeAddress,
+    // One or more places: `locations` (several, each with optional openings) or the single location* fields
+    const many = Array.isArray(b.locations) && b.locations.length > 0;
+    const rawLocs = (many ? (b.locations as unknown[]) : [b]).map((x) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>);
+    if (rawLocs.length > MAX_JOB_LOCATIONS) errors.locations = `A job can have at most ${MAX_JOB_LOCATIONS} locations`;
+    const pick = (r: Record<string, unknown>, a: string, c: string) => r[a] ?? r[c];
+    const resolved: { loc: ResolvedLocation; openings: number | null }[] = [];
+    const seen = new Set<string>();
+    rawLocs.slice(0, MAX_JOB_LOCATIONS).forEach((r, i) => {
+        const input = {
+            stateCode: str(pick(r, "stateCode", "locationStateCode"), 4), districtId: str(pick(r, "districtId", "locationDistrictId"), 120),
+            cityId: str(pick(r, "cityId", "locationCityId"), 180), locality: str(pick(r, "locality", "locationLocality"), 120), pincode: str(pick(r, "pincode", "locationPincode"), 10),
+        };
+        if (many && !Object.values(input).some(Boolean)) return; // an empty row
+        const res = validateLocation(me.orgId, { workMode: workMode ?? "REMOTE", ...input, officeAddress });
+        const label = many ? `Location ${i + 1}: ` : "";
+        // The location is optional (it can be added later); only format / hierarchy problems block saving
+        for (const e of res.errors.filter((e) => !/is required/.test(e))) {
+            const field = many ? "locations" : /PIN/.test(e) ? "locationPincode" : /Locality/.test(e) ? "locationLocality" : /address/.test(e) ? "officeAddress" : /city/i.test(e) ? "locationCityId" : /district/i.test(e) ? "locationDistrictId" : "locationStateCode";
+            if (!errors[field]) errors[field] = label + e;
+        }
+        warnings.push(...res.warnings.map((w) => label + w));
+        const key = `${res.location.cityId ?? res.location.districtId ?? res.location.stateCode}|${(res.location.locality ?? "").toLowerCase()}`;
+        if (seen.has(key)) { if (!errors.locations) errors.locations = `${label}${placeLabel({ locality: res.location.locality, city: res.location.cityName })} is listed twice`; return; }
+        seen.add(key);
+        const n = many ? numOrNull(r.openings) : null;
+        if (n !== null && (!Number.isInteger(n) || n < 1 || n > 500)) { if (!errors.locations) errors.locations = `${label}openings must be a whole number between 1 and 500`; }
+        resolved.push({ loc: res.location, openings: n !== null && Number.isInteger(n) && n >= 1 && n <= 500 ? n : null });
     });
-    // Drafts keep partial locations; only format / hierarchy problems block them
-    const formatOnly = (e: string) => !/is required/.test(e);
-    for (const e of strict ? loc.errors : loc.errors.filter(formatOnly)) {
-        const field = /PIN/.test(e) ? "locationPincode" : /Locality/.test(e) ? "locationLocality" : /address/.test(e) ? "officeAddress" : /city/i.test(e) ? "locationCityId" : /district/i.test(e) ? "locationDistrictId" : "locationStateCode";
-        if (!errors[field]) errors[field] = e;
-    }
-    warnings.push(...loc.warnings);
-    const L = loc.location;
+    const split = resolved.reduce((t, x) => t + (x.openings ?? 0), 0);
+    if (split > 0 && v.openings !== undefined && split > v.openings) errors.locations ??= `Openings by location add up to ${split}, more than the job's ${v.openings} opening(s): raise the total or lower a location`;
+    const L: ResolvedLocation = resolved[0]?.loc ?? validateLocation(me.orgId, { workMode: "REMOTE", stateCode: null, districtId: null, cityId: null, locality: null, pincode: null }).location;
+    const locations: JobLocation[] = resolved.map(({ loc: x, openings }) => ({
+        stateCode: x.stateCode, state: x.stateName, districtId: x.districtId, district: x.districtName,
+        cityId: x.cityId, city: x.cityName, locality: x.locality, pincode: x.pincode, openings,
+    }));
     Object.assign(v, {
         locationStateCode: L.stateCode, locationState: L.stateName, locationDistrictId: L.districtId, locationDistrict: L.districtName,
         locationCityId: L.cityId, city: L.cityName ?? undefined, locationLocality: L.locality, locationPincode: L.pincode,
+        locations: locations.length ? locations : null,
         officeAddress: Object.values(officeAddress).some(Boolean) ? officeAddress : null,
         country: "India",
         // Older screens read `location`; keep a short human version
-        location: workMode === "REMOTE" && !L.cityName ? "Remote" : [L.locality, L.cityName ?? L.districtName ?? L.stateName].filter(Boolean).join(", ") || (workMode === "REMOTE" ? "Remote" : ""),
+        location: locationsLabel(locations) || (workMode === "REMOTE" ? "Remote" : ""),
         remoteLocationPreference: workMode === "REMOTE" ? str(b.remoteLocationPreference, 120) : null,
         relocationRequired: b.relocationRequired === true,
         travelRequired: b.travelRequired === true,
@@ -191,7 +212,6 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
         if (bad.length) errors.primaryRecruiterId = "Pick recruiters from your team";
     }
     v.primaryRecruiterId = typeof b.primaryRecruiterId === "string" && b.primaryRecruiterId ? b.primaryRecruiterId : null;
-    if (strict && manager) need("primaryRecruiterId", !!v.primaryRecruiterId, "Assign a recruiter");
     v.assignedTas = [...new Set([v.primaryRecruiterId, ...(Array.isArray(b.assignedTas) ? b.assignedTas : [])].filter((x): x is string => typeof x === "string" && !!x))];
     v.hiringManagerName = str(b.hiringManagerName, 120);
     if (b.accountManagerId) {
@@ -204,7 +224,6 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     const closeDate = str(b.targetCloseDate, 10);
     if (closeDate && !DATE_RE.test(closeDate)) errors.targetCloseDate = "Invalid date";
     else if (closeDate && closeDate < today && closeDate !== existing?.targetCloseDate) errors.targetCloseDate = "Target closure date cannot be in the past";
-    if (strict) need("targetCloseDate", !!closeDate, "Target closure date is required");
     v.targetCloseDate = closeDate;
     const joinDate = str(b.targetJoiningDate, 10);
     if (joinDate && !DATE_RE.test(joinDate)) errors.targetJoiningDate = "Invalid date";
@@ -212,7 +231,6 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     v.targetJoiningDate = joinDate;
     v.interviewRounds = tags(b.interviewRounds, 12, 60);
     v.hiringReason = oneOf(keys(HIRING_REASONS), b.hiringReason) ?? undefined;
-    if (strict) need("hiringReason", !!v.hiringReason, "Hiring reason is required");
     if (manager) v.internalNotes = longStr(b.internalNotes, 3000);
 
     // ── Step 5 — client & commercials ──
@@ -231,15 +249,17 @@ export function parseRequisition(b: Record<string, unknown>, ctx: { me: User; ma
     else v.replacementGuaranteeDays = guarantee;
     v.commercialNotes = longStr(b.commercialNotes, 2000);
 
-    return { errors, warnings, values: v, location: L };
+    return { errors, warnings, values: v, location: L, locations: resolved.map((x) => x.loc) };
 }
 
-/** Requisitions that look like the same opening: same client, title and city (or locality) still active. */
+/** Requisitions that look like the same opening: same client and title, still active, open in one of the same cities. */
 export function findDuplicate(list: JobRequisition[], v: RequisitionValues, exceptId?: string) {
     const n = (s: string | null | undefined) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const cities = (j: Partial<JobRequisition>) => new Set(jobLocations(j).flatMap((l) => [l.cityId, n(l.city) && `name:${n(l.city)}`]).filter(Boolean) as string[]);
+    const mine = cities(v);
     return list.find((j) => j.id !== exceptId && j.clientId === v.clientId && n(j.title) === n(v.title)
         && !["CLOSED", "CANCELLED", "FULFILLED", "DRAFT"].includes(j.status)
-        && (v.locationCityId ? j.locationCityId === v.locationCityId || n(j.city) === n(v.city) : n(j.location) === n(v.location)));
+        && (mine.size ? [...cities(j)].some((c) => mine.has(c)) : n(j.location) === n(v.location)));
 }
 
 export type ApprovalMode = "RECRUITERS_ONLY" | "ALL" | "NONE";

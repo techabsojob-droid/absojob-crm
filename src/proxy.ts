@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { SESSION_COOKIE, users } from '@/lib/mock/data'
-import { roleHome } from '@/lib/types'
-import { canAccessWorkspace, workspaceOfPath } from '@/lib/access'
+import { canAccessWorkspace, canOpenPath, PATH_HEADER, sectionHome, userHome, workspaceOfPath } from '@/lib/access'
 import { ensureFresh } from '@/lib/db/sync'
 import { issueSessionCookie, maintenanceBlocks, resolveSession, sessionTtlSeconds } from '@/lib/security'
 
@@ -53,19 +52,25 @@ export default async function proxy(request: NextRequest) {
             return redirect('/maintenance')
         }
     } else if (isMaintenancePage && user) {
-        return redirect(roleHome(user.role))
+        return redirect(userHome(user))
     }
 
     // 2. Unauthenticated → login
     if (!user && (isProtectedRoute || isRootRoute)) return redirect('/login')
 
     // 3. Authenticated hitting auth pages or '/' → role home
-    if (user && (isAuthRoute || isRootRoute)) return redirect(roleHome(user.role))
+    if (user && (isAuthRoute || isRootRoute)) return redirect(userHome(user))
 
-    // 4. RBAC portal guard
-    if (user && workspace && !canAccessWorkspace(user.role, workspace)) return redirect(roleHome(user.role))
+    // 4. RBAC portal guard (role, or the person's own access set by the Super Admin)
+    if (user && workspace && !canAccessWorkspace(user, workspace)) return redirect(userHome(user))
+    // 4b. Page picked? (when the Super Admin limited this person to some pages of the section)
+    if (user && workspace && !canOpenPath(user, pathname)) return redirect(sectionHome(user, workspace))
 
-    const res = NextResponse.next()
+    // API routes read the path from this header to apply per-person section access
+    // (always overwritten, so a browser can't send its own)
+    const requestHeaders = new Headers(request.headers)
+    requestHeaders.set(PATH_HEADER, pathname)
+    const res = NextResponse.next({ request: { headers: requestHeaders } })
 
     // 5. Inactivity timeout: real activity (opening a page, saving something, or the
     //    browser's activity ping) pushes the expiry forward. Background polling doesn't.

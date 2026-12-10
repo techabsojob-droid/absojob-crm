@@ -71,7 +71,7 @@ export default function LoginPage() {
 
     useEffect(() => {
         if (!user) return;
-        window.location.href = roleHome(user.role);
+        window.location.href = user.home ?? roleHome(user.role);
     }, [user]);
 
     const backToPassword = () => {

@@ -4,6 +4,7 @@ import { AuthProvider } from "@/lib/auth";
 import QueryProvider from "@/providers/QueryProvider";
 import { Toaster } from "sonner";
 import SessionWatcher from "@/components/shared/SessionWatcher";
+import AssistantWidget from "@/components/assistant/AssistantWidget";
 
 export const metadata: Metadata = {
   title: "AbsoJob — Recruitment CRM",
@@ -20,7 +21,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body suppressHydrationWarning>
         <QueryProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            {children}
+            <AssistantWidget />
+          </AuthProvider>
           <SessionWatcher />
           <Toaster position="bottom-right" richColors />
         </QueryProvider>

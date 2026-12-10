@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { getSessionUser } from "@/lib/mock/server"
+import { sectionHomes, sectionRoles, userHome, workspacesForUser } from "@/lib/access"
 
 export async function GET() {
     const user = await getSessionUser()
@@ -14,6 +15,13 @@ export async function GET() {
             name: user.name,
             role: user.role,
             avatar: user.avatarUrl,
+            // Sections this person can open (role + any change by the Super Admin)
+            workspaces: workspacesForUser(user),
+            sectionRoles: sectionRoles(user),
+            home: userHome(user),
+            // Pages picked inside limited sections, and where each section opens for them
+            pageAccess: user.role === "SUPER_ADMIN" ? null : user.pageAccess ?? null,
+            sectionHomes: sectionHomes(user),
         }
     })
 }

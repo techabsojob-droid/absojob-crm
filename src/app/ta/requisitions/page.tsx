@@ -1,12 +1,14 @@
 "use client";
 
+import type { JobLocation, JobRequisition } from "@/lib/types";
+import { jobLocations } from "@/lib/job-locations";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-    AlertTriangle, Briefcase, ChevronLeft, ChevronRight, Clock, Copy, Download, Eye, Flame, MoreHorizontal, Pause, Pencil, Play,
+    AlertTriangle, Briefcase, ChevronLeft, ChevronRight, Clock, Copy, Download, Eye, Flame, MoreHorizontal, Pause, Pencil, Play, Send,
     Plus, Search, ShieldCheck, Users, UserCog, XCircle, Archive, SlidersHorizontal, LayoutGrid, List, MapPin, CalendarClock, GitBranch, IndianRupee,
 } from "lucide-react";
 import { Badge, StatCard } from "@/components/shared/ui";
@@ -18,11 +20,18 @@ import { api } from "@/lib/api";
 import { requisitionLabel } from "@/lib/fit";
 import {
     EMPLOYMENT_TYPES, OPEN_JOB_STATUSES, PRIORITIES, REQUISITION_STATUS_FILTERS, matchesStatusFilter, optLabel, requisitionStatusLabel,
+    experienceFits, experienceRangeText, salaryRangeText,
 } from "@/lib/requisition-options";
+
+/** A draft opens in its review (every detail, with Submit and Edit); other jobs open their page. */
+const draftLink = (j: { id: string; status: string; canEdit?: boolean }) => (j.status === "DRAFT" && j.canEdit ? `/ta/requisitions/${j.id}/review` : `/ta/requisitions/${j.id}`);
+
+/** Every place a listed job is open in. */
+const placesOf = (j: { locations?: JobLocation[] | null }) => jobLocations(j as Partial<JobRequisition>);
 
 interface Row {
     id: string; requisitionCode?: string; title: string; clientId: string; clientName: string; department: string; location: string; city?: string;
-    locationState?: string | null; locationStateCode?: string | null; locationCityId?: string | null; locationLocality?: string | null;
+    locationState?: string | null; locationStateCode?: string | null; locationCityId?: string | null; locationLocality?: string | null; locations?: JobLocation[] | null;
     openings: number; filled: number; remainingOpenings: number; experienceMinYears: number; experienceMaxYears: number; salaryMinLpa: number; salaryMaxLpa: number;
     priority: string; employmentType: string; primaryRecruiterId?: string | null; primaryRecruiterName?: string | null; assignedTas: string[];
     targetCloseDate?: string | null; status: string; statusReason?: string; createdAt: string; requestedById: string | null; requestedByName?: string | null;
@@ -79,8 +88,14 @@ export default function TaRequisitionsPage() {
     };
     const clients = facet((j) => j.clientId, (j) => j.clientName);
     const departments = facet((j) => j.department, (j) => j.department);
-    const states = facet((j) => j.locationStateCode, (j) => j.locationState ?? "");
-    const cities = facet((j) => (!stateCode || j.locationStateCode === stateCode ? j.city : null), (j) => j.city ?? "");
+    // A job open in several places shows under each of its states and cities
+    const placeFacet = (f: (l: JobLocation) => [string | null | undefined, string | null | undefined] | null) => {
+        const m = new Map<string, string>();
+        for (const j of all) for (const l of placesOf(j)) { const r = f(l); if (r?.[0]) m.set(r[0], r[1] ?? r[0]); }
+        return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    };
+    const states = placeFacet((l) => [l.stateCode, l.state]);
+    const cities = placeFacet((l) => (!stateCode || l.stateCode === stateCode ? [l.city, l.city] : null));
     const recruiters = facet((j) => j.primaryRecruiterId, (j) => j.primaryRecruiterName ?? "");
     const industries = facet((j) => industryOf(j), (j) => industryOf(j));
 
@@ -91,14 +106,14 @@ export default function TaRequisitionsPage() {
             && (!t || j.title.toLowerCase().includes(t) || (j.requisitionCode ?? j.id).toLowerCase().includes(t))
             && (!clientId || j.clientId === clientId)
             && (!department || j.department === department)
-            && (!stateCode || j.locationStateCode === stateCode)
-            && (!city || j.city === city)
+            && (!stateCode || placesOf(j).some((l) => l.stateCode === stateCode))
+            && (!city || placesOf(j).some((l) => l.city === city && (!stateCode || l.stateCode === stateCode)))
             && (!priority || j.priority === priority)
             && (!employmentType || j.employmentType === employmentType)
             && (!recruiterId || j.primaryRecruiterId === recruiterId || j.assignedTas?.includes(recruiterId))
             && (!industry || industryOf(j) === industry)
             // Candidate's experience must fit the opening's range
-            && (experience === "" || (Number(experience) >= j.experienceMinYears && Number(experience) <= j.experienceMaxYears))
+            && (experience === "" || experienceFits(Number(experience), j.experienceMinYears, j.experienceMaxYears))
             && (!createdFrom || postedOf(j) >= createdFrom) && (!createdTo || postedOf(j) <= createdTo)
             && (!closeFrom || (j.targetCloseDate ?? "") >= closeFrom) && (!closeTo || (!!j.targetCloseDate && j.targetCloseDate <= closeTo)));
         return list.sort((a, b) => {
@@ -168,7 +183,9 @@ export default function TaRequisitionsPage() {
                 <StatCard label="Critical" value={metrics.critical} icon={Flame} tone="red" hint="Active, critical priority" />
                 <StatCard label="Pending approval" value={metrics.pending} icon={ShieldCheck} tone="amber" hint={isManager ? "Awaiting your decision" : "Awaiting team lead"} />
                 <StatCard label="Past target date" value={metrics.overdue} icon={AlertTriangle} tone="purple" hint="Open, target closure passed" />
-                <StatCard label="My drafts" value={metrics.drafts} icon={Clock} tone="neutral" hint="Not yet submitted" />
+                <button type="button" onClick={() => { setStatus("DRAFT"); setPage(1); }} className="text-left rounded-2xl focus-visible:outline-2 focus-visible:outline-primary" aria-label="Show my drafts">
+                    <StatCard label="My drafts" value={metrics.drafts} icon={Clock} tone="neutral" hint={metrics.drafts ? "Click to see and continue them" : "Not yet submitted"} />
+                </button>
             </div>
 
             {/* Filters */}
@@ -277,7 +294,7 @@ export default function TaRequisitionsPage() {
                                                         <td className="py-3 px-3 font-mono text-[11px] font-bold text-neutral-500 whitespace-nowrap">{requisitionLabel(j)}</td>
                                                         <td className="py-3 px-3 min-w-[230px]">
                                                             <div className="flex items-start justify-between gap-1">
-                                                                <Link href={`/ta/requisitions/${j.id}`} className="font-bold text-[13px] text-neutral-900 hover:text-primary line-clamp-1">{j.title}</Link>
+                                                                <Link href={draftLink(j)} className="font-bold text-[13px] text-neutral-900 hover:text-primary line-clamp-1">{j.title}</Link>
                                                                 {isOpen(j.status) && <WhatsAppButton label={`Share ${j.title} on WhatsApp or email`} onClick={() => setShareId(j.id)} className="-my-1.5 shrink-0" />}
                                                             </div>
                                                             <p className="text-[11px] text-neutral-400">{optLabel(EMPLOYMENT_TYPES, j.employmentType)} · {j.totalCandidates} candidate(s)</p>
@@ -289,8 +306,8 @@ export default function TaRequisitionsPage() {
                                                             <p className="font-bold text-neutral-800">{j.filled}/{j.openings} <span className="font-medium text-neutral-400">filled</span></p>
                                                             <div className="h-1.5 bg-neutral-100 rounded-full mt-1 overflow-hidden"><div className={`h-full rounded-full ${pct >= 100 ? "bg-emerald-500" : "bg-primary"}`} style={{ width: `${pct}%` }} /></div>
                                                         </td>
-                                                        <td className="py-3 px-3 whitespace-nowrap text-neutral-600">{j.experienceMinYears}–{j.experienceMaxYears} yrs</td>
-                                                        <td className="py-3 px-3 whitespace-nowrap text-neutral-600">₹{j.salaryMinLpa}–{j.salaryMaxLpa}</td>
+                                                        <td className="py-3 px-3 whitespace-nowrap text-neutral-600">{experienceRangeText(j.experienceMinYears, j.experienceMaxYears)}</td>
+                                                        <td className="py-3 px-3 whitespace-nowrap text-neutral-600">{salaryRangeText(j.salaryMinLpa, j.salaryMaxLpa, "")}</td>
                                                         <td className="py-3 px-3"><Badge value={j.priority} label={optLabel(PRIORITIES, j.priority)} /></td>
                                                         <td className="py-3 px-3 whitespace-nowrap text-neutral-700">{j.primaryRecruiterName ?? <span className="text-neutral-400">Unassigned</span>}</td>
                                                         <td className={`py-3 px-3 whitespace-nowrap ${late ? "text-red-600 font-semibold" : "text-neutral-600"}`}>{fmtDate(j.targetCloseDate)}</td>
@@ -342,14 +359,14 @@ function JobCard({ job: j, menu }: { job: Row; menu: React.ReactNode }) {
             </div>
 
             <div className="min-w-0">
-                <Link href={`/ta/requisitions/${j.id}`} className="block font-bold text-[15px] text-neutral-900 hover:text-primary leading-snug line-clamp-2">{j.title}</Link>
+                <Link href={draftLink(j)} className="block font-bold text-[15px] text-neutral-900 hover:text-primary leading-snug line-clamp-2">{j.title}</Link>
                 <p className="text-xs text-neutral-500 mt-0.5 truncate"><span className="font-semibold text-neutral-700">{j.clientName}</span> · {industryOf(j)} · {j.department || "—"} · {optLabel(EMPLOYMENT_TYPES, j.employmentType)}</p>
             </div>
 
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-neutral-600">
                 <span className="flex items-center gap-1.5 min-w-0" title={[j.location, j.locationState].filter(Boolean).join(", ")}><MapPin size={12} className="text-neutral-400 shrink-0" /><span className="truncate">{j.location || "—"}</span></span>
-                <span className="flex items-center gap-1.5"><Briefcase size={12} className="text-neutral-400 shrink-0" />{j.experienceMinYears}–{j.experienceMaxYears} yrs</span>
-                <span className="flex items-center gap-1.5"><IndianRupee size={12} className="text-neutral-400 shrink-0" />{j.salaryMinLpa}–{j.salaryMaxLpa} LPA</span>
+                <span className="flex items-center gap-1.5"><Briefcase size={12} className="text-neutral-400 shrink-0" />{experienceRangeText(j.experienceMinYears, j.experienceMaxYears)}</span>
+                <span className="flex items-center gap-1.5"><IndianRupee size={12} className="text-neutral-400 shrink-0" />{salaryRangeText(j.salaryMinLpa, j.salaryMaxLpa).replace("₹", "")}</span>
                 <span className="flex items-center gap-1.5"><GitBranch size={12} className="text-neutral-400 shrink-0" />{j.inPipeline} in pipeline</span>
             </div>
 
@@ -388,6 +405,7 @@ function RowMenu({ job, open, onToggle, onClose, onAction, onNavigate, isManager
     const closed = isClosed(job.status);
     const items: { label: string; icon: typeof Eye; run: () => void; show: boolean; danger?: boolean }[] = [
         { label: "View details", icon: Eye, run: () => onNavigate(`/ta/requisitions/${job.id}`), show: true },
+        { label: "Continue draft", icon: Send, run: () => onNavigate(`/ta/requisitions/${job.id}/review`), show: job.canEdit && job.status === "DRAFT" },
         { label: "Edit", icon: Pencil, run: () => onNavigate(`/ta/requisitions/${job.id}/edit`), show: job.canEdit },
         { label: "Duplicate requisition", icon: Copy, run: () => onNavigate(`/ta/requisitions/new?from=${job.id}`), show: isManager },
         { label: "Assign recruiter", icon: UserCog, run: () => onAction("assign"), show: isManager && !closed && job.status !== "DRAFT" },

@@ -1,5 +1,6 @@
 "use client";
-import { workspacesFor, WORKSPACE_LABEL } from "@/lib/access";
+import { hasCustomAccess, workspacesForUser, WORKSPACE_LABEL } from "@/lib/access";
+import { pickedPages } from "@/lib/page-access";
 import { OPEN_JOB_STATUSES } from "@/lib/requisition-options";
 
 import { use, useState } from "react";
@@ -1427,7 +1428,7 @@ export default function Employee360ProfilePage({
                     <SectionCard title="Assigned System Role & Permissions" subtitle="What this role can open and do (role-based access)">
                         {(() => {
                             const perm = ROLE_PERMISSIONS[user.role] ?? { scope: "—", can: [], cannot: [] };
-                            const spaces = workspacesFor(user.role);
+                            const spaces = workspacesForUser(user);
                             return (
                                 <div className="space-y-4 text-xs">
                                     <div className="p-4 bg-gray-50 rounded-xl border border-gray-200 flex items-start justify-between gap-3">
@@ -1439,9 +1440,16 @@ export default function Employee360ProfilePage({
                                         <Badge value={user.role} />
                                     </div>
                                     <div>
-                                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-2">Workspaces</p>
+                                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-2">Workspaces{hasCustomAccess(user) || (user.role !== "SUPER_ADMIN" && user.pageAccess?.length) ? " · custom access set by the Super Admin (Team › Edit)" : ""}</p>
                                         <div className="flex flex-wrap gap-1.5">
-                                            {spaces.map((w) => <span key={w} className="px-2 py-1 rounded-md border border-gray-200 bg-white font-semibold text-gray-700">{WORKSPACE_LABEL[w]}</span>)}
+                                            {spaces.map((w) => {
+                                                const pages = user.role === "SUPER_ADMIN" ? null : pickedPages(user.pageAccess, w);
+                                                return (
+                                                    <span key={w} title={pages ? pages.map((p) => p.label).join(", ") : undefined} className="px-2 py-1 rounded-md border border-gray-200 bg-white font-semibold text-gray-700">
+                                                        {WORKSPACE_LABEL[w]}{pages ? `: only ${pages.map((p) => p.label).join(", ")}` : ""}
+                                                    </span>
+                                                );
+                                            })}
                                         </div>
                                     </div>
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

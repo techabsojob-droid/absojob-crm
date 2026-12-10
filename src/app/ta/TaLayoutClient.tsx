@@ -8,6 +8,7 @@ import {
     FilePlus2, Clock, Gauge, Crosshair, ClipboardCheck
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import GmailJobWatcher from "@/components/ta/GmailJobWatcher";
 import { kpiSection } from "@/lib/access";
 
 const MANAGER_ONLY = new Set(["/ta/approvals", "/ta/reports", "/ta/partners", "/ta/requisitions/new", "/ta/clients"]);
@@ -24,7 +25,7 @@ const TA_NAV_GROUPS: NavGroup[] = [
     {
         groupTitle: "RECRUITMENT",
         items: [
-            { label: "Create Requisition", icon: FilePlus2, href: "/ta/requisitions/new", tooltipHint: "Raise a new job requisition (save as draft or submit)" },
+            { label: "Create Job", icon: FilePlus2, href: "/ta/requisitions/new", badgeKey: "newJobEmails", badgeTone: "blue", tooltipHint: "Quick one-page job creation (full form available). The number = new job emails in your Gmail" },
             { label: "Job Openings", icon: Briefcase, href: "/ta/requisitions", badgeKey: "requisitions", badgeTone: "amber", tooltipHint: "Every opening you can work on — filter by industry, client, location, experience, status and more" },
             { label: "Pipeline", icon: GitBranch, href: "/ta/pipeline", badgeKey: "pipeline", badgeTone: "neutral", tooltipHint: "Candidates requiring next action" },
             { label: "Candidates", icon: Users, href: "/ta/candidates", badgeKey: "candidates", badgeTone: "emerald", tooltipHint: "Total talent pool" },
@@ -64,14 +65,18 @@ export default function TaLayoutClient({ children }: { children: React.ReactNode
     const { user } = useAuth();
     // Recruiters don't approve requisitions or manage clients; hide manager-only entries for them
     // The KPI entry is named for what this person sees (their own, their team's or everyone's)
-    const kpi = kpiSection(user?.role);
+    // In TA the person works as their TA role (Recruiter when the Super Admin granted them TA)
+    const taRole = user?.sectionRoles?.TA ?? user?.role;
+    const kpi = kpiSection(taRole);
     const groups = TA_NAV_GROUPS.map((g) => ({
         ...g,
         // Only message templates are left in this group for recruiters
-        groupTitle: user?.role === "TA_RECRUITER" && g.groupTitle === "CLIENTS & PARTNERS" ? "COMMUNICATION" : g.groupTitle,
+        groupTitle: taRole === "TA_RECRUITER" && g.groupTitle === "CLIENTS & PARTNERS" ? "COMMUNICATION" : g.groupTitle,
         items: g.items
-            .filter((i) => user?.role !== "TA_RECRUITER" || !MANAGER_ONLY.has(i.href))
+            .filter((i) => taRole !== "TA_RECRUITER" || !MANAGER_ONLY.has(i.href))
             .map((i) => (i.href === "/ta/kpis" ? { ...i, label: kpi.title, tooltipHint: kpi.hint } : i)),
     }));
-    return <AppShell groups={groups}>{children}</AppShell>;
+    // Managers with Gmail connected get new job emails counted on "Create Job" (no AI used)
+    const watchesGmail = taRole === "TA_MANAGER" || taRole === "SUPER_ADMIN";
+    return <AppShell groups={groups}>{watchesGmail && <GmailJobWatcher />}{children}</AppShell>;
 }

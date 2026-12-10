@@ -44,7 +44,11 @@ function smtpTransport(user: string, pass: string) {
 function explain(e: unknown) {
     const text = String((e as Error)?.message ?? e);
     // The usual Gmail mistake: the normal password instead of an App Password
-    if (/535|Username and Password not accepted|Invalid login|BadCredentials/i.test(text)) return "Gmail did not accept the login. Use a Google App Password (16 letters), not the normal Gmail password.";
+    // Google's own reply code (e.g. 535-5.7.8 wrong login, 534-5.7.9 App Password needed) helps tell the cases apart
+    const google = /\b(5\d\d[- ]\d\.\d\.\d+)\b/.exec(text)?.[1];
+    const code = google ? ` (Google: ${google.replace(" ", "-")})` : "";
+    if (/534|Application-specific password required/i.test(text)) return `Gmail wants an App Password for this account. Make one at myaccount.google.com/apppasswords and use it here.${code}`;
+    if (/535|Username and Password not accepted|Invalid login|BadCredentials/i.test(text)) return `Gmail did not accept this address + App Password. Check that the App Password was made in the same Google account as this address (the profile picture on the App Passwords page), and that it is not your normal Gmail password.${code}`;
     if (/ENOTFOUND|ETIMEDOUT|ECONNREFUSED|ECONNRESET/i.test(text)) return "Could not reach Gmail. Check the internet connection and try again.";
     return text.slice(0, 300);
 }

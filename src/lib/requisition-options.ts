@@ -91,3 +91,18 @@ export function toLpa(amount: number, type: string): number {
     return amount;
 }
 export const salaryUnit = (type: string) => (type === "MONTHLY" ? "₹ / month" : type === "HOURLY" ? "₹ / hour" : "LPA");
+
+// ─── Display of optional ranges (Quick Create may leave them empty, stored as 0) ──
+const hasRange = (min: number | null | undefined, max: number | null | undefined) => !!(min || max);
+/** "3–6 LPA", or "Not specified" when no salary was given. */
+export function salaryRangeText(min: number | null | undefined, max: number | null | undefined, suffix = " LPA"): string {
+    return hasRange(min, max) ? `₹${min || 0}–${max || min}${suffix}` : "Not specified";
+}
+/** "1–4 yrs", or "Any" when no experience was given. */
+export function experienceRangeText(min: number | null | undefined, max: number | null | undefined): string {
+    return hasRange(min, max) ? `${min || 0}–${max || min} yrs` : "Any";
+}
+/** Whether a candidate's years fit the job (a job without experience set fits everyone). */
+export function experienceFits(years: number, min: number | null | undefined, max: number | null | undefined): boolean {
+    return !hasRange(min, max) || (years >= (min || 0) && years <= (max || Infinity));
+}
