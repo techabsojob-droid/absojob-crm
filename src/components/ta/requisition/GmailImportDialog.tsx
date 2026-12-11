@@ -14,7 +14,7 @@ import { api } from "@/lib/api";
 import type { QuickJobValues } from "./quick-values";
 
 interface EmailRow {
-    uid: number; messageId: string; subject: string; fromName: string; fromAddress: string; date: string | null; hasAttachments?: boolean;
+    uid: number; messageId: string; subject: string; fromName: string; fromAddress: string; date: string | null; hasAttachments?: boolean; jobLike?: boolean;
     importedJob: { id: string; requisitionCode: string | null; title: string } | null;
 }
 interface ListResponse { account: string; query: string; emails: EmailRow[] }
@@ -110,10 +110,16 @@ export default function GmailImportDialog({ onClose, onPick }: { onClose: () => 
                             <button type="button" onClick={() => dismissJobEmail("all")} className="font-semibold hover:underline">Mark all as done</button>
                         </div>
                     )}
-                    <p className="text-[11px] text-neutral-500">
-                        {query ? <>Showing results for <b>{query}</b>. </> : <>Showing job-like emails from the last 30 days in <b>{mail.data?.address}</b>. </>}
-                        Search works like the Gmail search box.
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {([["", "Inbox + job mails"], ["jobs", "Only job mails"]] as const).map(([k, l]) => (
+                            <button key={k} type="button" onClick={() => { setQuery(k); setInput(""); }}
+                                className={`px-2.5 py-1 rounded-full text-xs font-medium border ${query === k ? "bg-navy text-white border-navy" : "bg-white text-neutral-600 border-neutral-200 hover:border-neutral-300"}`}>{l}</button>
+                        ))}
+                        <p className="text-[11px] text-neutral-500">
+                            {query && query !== "jobs" ? <>Results for <b>{query}</b> (all of Gmail). </> : query === "jobs" ? <>Job-like mails and mail from your clients, last 30 days. </> : <>Your inbox (last 14 days) plus job mails, newest first, in <b>{mail.data?.address}</b>. </>}
+                            Older mail? Search like in Gmail.
+                        </p>
+                    </div>
 
                     <div className="rounded-xl border border-neutral-200 divide-y divide-neutral-100 max-h-[55vh] overflow-y-auto">
                         {list.isLoading ? (
@@ -133,6 +139,7 @@ export default function GmailImportDialog({ onClose, onPick }: { onClose: () => 
                                         {row.fromName || row.fromAddress}{row.fromName ? ` <${row.fromAddress}>` : ""} · {when(row.date)}
                                     </span>
                                 </span>
+                                {row.jobLike && !row.importedJob && <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-md px-1.5 py-0.5">Job</span>}
                                 {row.hasAttachments && <Paperclip size={13} className="text-neutral-400 shrink-0" />}
                                 {isNew.has(row.messageId) && <span className="text-[10px] font-bold text-white bg-blue-600 rounded-md px-1.5 py-0.5">New</span>}
                                 {row.importedJob && (

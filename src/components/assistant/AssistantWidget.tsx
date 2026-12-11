@@ -220,7 +220,7 @@ export default function AssistantWidget() {
         rec.start();
     };
 
-    if (!user || OPEN_PATHS.some((p) => pathname.startsWith(p))) return null;
+    if (!user || user.assistant === false || OPEN_PATHS.some((p) => pathname.startsWith(p))) return null;
 
     const empty = items.length === 0 && !sending;
 

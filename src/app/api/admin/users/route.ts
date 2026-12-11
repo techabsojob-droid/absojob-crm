@@ -205,7 +205,7 @@ export async function PATCH(request: Request) {
     if ("error" in auth) return auth.error;
     const me = auth.user;
 
-    const { id, role, status, department, designation, reportingTo, location, phone, resetPassword, resetMfa, unlock, signOut, workspaceAccess, pageAccess } = await request.json();
+    const { id, role, status, department, designation, reportingTo, location, phone, resetPassword, resetMfa, unlock, signOut, workspaceAccess, pageAccess, assistantAccess } = await request.json();
     const user = users.find((u) => u.id === id && u.orgId === me.orgId);
     if (!user) return NextResponse.json({ error: "User not found" }, { status: 404 });
 
@@ -244,6 +244,12 @@ export async function PATCH(request: Request) {
     }
     if (status && !["ACTIVE", "INVITED", "SUSPENDED", "EXITED"].includes(status)) {
         return NextResponse.json({ error: `Invalid status: ${status}` }, { status: 400 });
+    }
+    // AI chatbot on / off for this person (Super Admin only; the Super Admin always keeps it)
+    if (assistantAccess !== undefined) {
+        if (me.role !== "SUPER_ADMIN") return NextResponse.json({ error: "Only the Super Admin can turn the chatbot on or off" }, { status: 403 });
+        if (typeof assistantAccess !== "boolean") return NextResponse.json({ error: "assistantAccess must be true or false" }, { status: 400 });
+        if (user.role === "SUPER_ADMIN") return NextResponse.json({ error: "The Super Admin always has the chatbot" }, { status: 400 });
     }
     if (pageAccess !== undefined && me.role !== "SUPER_ADMIN") {
         return NextResponse.json({ error: "Only the Super Admin can change page access" }, { status: 403 });
@@ -323,6 +329,11 @@ export async function PATCH(request: Request) {
     if (department !== undefined && department !== user.department) { changes.push(`department → ${department}`); user.department = department; }
     if (designation !== undefined && designation !== user.designation) { changes.push(`designation → ${designation}`); user.designation = designation; }
     if (reportingTo !== undefined && (reportingTo || null) !== user.reportingTo) { changes.push(`reports to → ${reportingTo || "none"}`); user.reportingTo = reportingTo || null; }
+    if (typeof assistantAccess === "boolean" && assistantAccess !== (user.assistantAccess !== false)) {
+        changes.push(`chatbot ${assistantAccess ? "turned on" : "turned off"}`);
+        user.assistantAccess = assistantAccess ? null : false;
+        if (action === "USER_UPDATED") action = "USER_ACCESS_CHANGED";
+    }
     if (location !== undefined) user.location = location;
     if (phone !== undefined) user.phone = phone;
 

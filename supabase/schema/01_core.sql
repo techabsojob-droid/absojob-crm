@@ -37,6 +37,7 @@ create table if not exists crm.users (
   deactivated_at           timestamptz,
   workspace_access         text[],
   page_access              text[],
+  assistant_access         boolean,
   password_hash            text,
   password_changed_at      timestamptz,
   sessions_revoked_at      timestamptz,

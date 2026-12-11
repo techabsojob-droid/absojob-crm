@@ -15,6 +15,8 @@ import { TempPasswordDialog, type IssuedLogin } from "@/components/shared/TempPa
 import { AccessPicker, AccessChips } from "@/components/admin/AccessPicker";
 import type { Workspace } from "@/lib/types";
 import { SelectOrOther } from "@/components/shared/SelectOrOther";
+import { useAuth } from "@/lib/auth";
+import { Bot } from "lucide-react";
 import { STAFF_DEPARTMENTS, STAFF_LOCATIONS, designationGroups, uniqueValues } from "@/lib/team-options";
 
 const ROLES = ["SUPER_ADMIN", "HR_ADMIN", "FINANCE_ADMIN", "TA_MANAGER", "TA_RECRUITER", "AGENT", "EMPLOYEE"] as const;
@@ -81,6 +83,35 @@ export default function TeamPage() {
         },
         onError: (e: Error) => toast.error(e.message),
     });
+
+    const { user: me } = useAuth();
+    const superAdmin = me?.role === "SUPER_ADMIN";
+    // Chatbot on / off for one person (Super Admin only), without opening the edit form
+    const chatbot = useMutation({
+        mutationFn: async ({ id, on }: { id: string; on: boolean }) => {
+            const res = await fetch("/api/admin/users", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, assistantAccess: on }) });
+            const data = await res.json();
+            if (!res.ok) throw new Error(data.error ?? "Update failed");
+            return data;
+        },
+        onSuccess: (_d, v) => { toast.success(v.on ? "Chatbot turned on" : "Chatbot turned off"); qc.invalidateQueries({ queryKey: ["team"] }); },
+        onError: (e: Error) => toast.error(e.message),
+    });
+    const [bulkBusy, setBulkBusy] = useState(false);
+    const setChatbotForAll = async (on: boolean, people: { id: string; role: string; assistantAccess?: boolean | null }[]) => {
+        const todo = people.filter((u) => u.role !== "SUPER_ADMIN" && (u.assistantAccess !== false) !== on);
+        if (!todo.length) { toast.info(`Chatbot is already ${on ? "on" : "off"} for everyone shown`); return; }
+        if (!window.confirm(`Turn the chatbot ${on ? "on" : "off"} for ${todo.length} ${todo.length === 1 ? "person" : "people"} shown in this list?`)) return;
+        setBulkBusy(true);
+        let failed = 0;
+        for (const u of todo) {
+            const res = await fetch("/api/admin/users", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: u.id, assistantAccess: on }) });
+            if (!res.ok) failed++;
+        }
+        setBulkBusy(false);
+        qc.invalidateQueries({ queryKey: ["team"] });
+        if (failed) toast.error(`${failed} could not be changed`); else toast.success(`Chatbot turned ${on ? "on" : "off"} for ${todo.length}`);
+    };
 
     const patchMutation = useMutation({
         mutationFn: async (payload: Record<string, unknown>) => {
@@ -191,6 +222,15 @@ export default function TeamPage() {
                             </button>
                         ))}
                     </div>
+
+                    {/* Chatbot for everyone in the list (Super Admin) */}
+                    {superAdmin && viewMode !== "org" && (
+                        <div className="flex items-center gap-1 text-[11px] font-semibold">
+                            <Bot size={14} className="text-neutral-400" />
+                            <button type="button" disabled={bulkBusy || !list.length} onClick={() => setChatbotForAll(true, list)} className="px-2 py-1 rounded-lg text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">All on</button>
+                            <button type="button" disabled={bulkBusy || !list.length} onClick={() => setChatbotForAll(false, list)} className="px-2 py-1 rounded-lg text-neutral-600 hover:bg-neutral-100 disabled:opacity-50">All off</button>
+                        </div>
+                    )}
 
                     {/* View Switcher: Cards | List | Org */}
                     <div className="flex items-center bg-neutral-100 p-1 rounded-xl">
@@ -349,6 +389,7 @@ export default function TeamPage() {
 
                                     {/* Sections this person can open */}
                                     <AccessChips workspaces={u.workspaces} custom={!!u.workspaceAccess} pageAccess={u.pageAccess} />
+                                    <ChatbotSwitch u={u} canEdit={superAdmin} busy={chatbot.isPending || bulkBusy} onChange={(on) => chatbot.mutate({ id: u.id, on })} />
 
                                     {/* Operational Workload Strip */}
                                     <div className="grid grid-cols-3 gap-1.5 text-center py-2 bg-neutral-50/70 rounded-xl border border-neutral-100 text-xs">
@@ -406,6 +447,7 @@ export default function TeamPage() {
                                         <th className="px-5 py-3.5">Employee</th>
                                         <th className="px-3 py-3.5">Role</th>
                                         <th className="px-3 py-3.5">Access</th>
+                                        <th className="px-3 py-3.5">Chatbot</th>
                                         <th className="px-3 py-3.5">Department & Team</th>
                                         <th className="px-3 py-3.5">Primary Manager</th>
                                         <th className="px-3 py-3.5">Direct Reports</th>
@@ -431,6 +473,7 @@ export default function TeamPage() {
                                             </td>
                                             <td className="px-3 py-3.5"><Badge value={u.role} /></td>
                                             <td className="px-3 py-3.5"><AccessChips workspaces={u.workspaces} custom={!!u.workspaceAccess} pageAccess={u.pageAccess} /></td>
+                                            <td className="px-3 py-3.5"><ChatbotSwitch u={u} canEdit={superAdmin} busy={chatbot.isPending || bulkBusy} onChange={(on) => chatbot.mutate({ id: u.id, on })} /></td>
                                             <td className="px-3 py-3.5 text-neutral-600 font-medium">{u.department} · {u.team}</td>
                                             <td className="px-3 py-3.5 text-neutral-700 font-semibold">{u.reportingToName || "—"}</td>
                                             <td className="px-3 py-3.5 font-bold text-neutral-800">{u.directReportsCount}</td>
@@ -545,6 +588,14 @@ export default function TeamPage() {
                             pages={editUser.pageAccess ?? null}
                             onPagesChange={(v) => setEditUser((cur: typeof editUser) => ({ ...cur, pageAccess: v }))}
                         />
+                        {superAdmin && editUser.role !== "SUPER_ADMIN" && (
+                            <label className="flex items-start gap-2.5 rounded-xl border border-neutral-200 p-3 text-xs cursor-pointer">
+                                <input type="checkbox" className="mt-0.5" checked={editUser.assistantAccess !== false}
+                                    onChange={(e) => setEditUser((cur: typeof editUser) => ({ ...cur, assistantAccess: e.target.checked }))} />
+                                <span><b className="text-neutral-900 flex items-center gap-1"><Bot size={13} /> AI chatbot</b>
+                                    <span className="block text-neutral-500">Lets this person use the assistant. It only ever does what their own role and access allow.</span></span>
+                            </label>
+                        )}
                         <div className="flex justify-end gap-2 pt-2">
                             <button
                                 type="button"
@@ -563,6 +614,7 @@ export default function TeamPage() {
                                     location: editUser.location ?? null,
                                     workspaceAccess: editUser.workspaceAccess ?? null,
                                     pageAccess: editUser.pageAccess ?? null,
+                                    ...(superAdmin && editUser.role !== "SUPER_ADMIN" ? { assistantAccess: editUser.assistantAccess !== false } : {}),
                                 })}
                                 disabled={patchMutation.isPending}
                                 className="px-4 py-2 text-xs font-medium bg-primary text-white rounded-md shadow hover:bg-primary-dark"
@@ -740,5 +792,22 @@ export default function TeamPage() {
                 </form>
             </ModalShell>
         </div>
+    );
+}
+
+/** The person's AI chatbot switch: on / off for the Super Admin, a read-only label for others. */
+function ChatbotSwitch({ u, canEdit, busy, onChange }: { u: { role: string; assistantAccess?: boolean | null; name: string }; canEdit: boolean; busy: boolean; onChange: (on: boolean) => void }) {
+    const on = u.role === "SUPER_ADMIN" || u.assistantAccess !== false;
+    if (u.role === "SUPER_ADMIN" || !canEdit) {
+        return <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${on ? "text-emerald-700" : "text-neutral-400"}`}><Bot size={12} /> {on ? "On" : "Off"}</span>;
+    }
+    return (
+        <button type="button" role="switch" aria-checked={on} aria-label={`AI chatbot for ${u.name}`} disabled={busy} onClick={() => onChange(!on)}
+            className="inline-flex items-center gap-1.5 text-[11px] font-semibold disabled:opacity-50" title={on ? "Chatbot on: click to turn off" : "Chatbot off: click to turn on"}>
+            <span className={`relative w-8 h-[18px] rounded-full transition-colors ${on ? "bg-emerald-500" : "bg-neutral-300"}`}>
+                <span className={`absolute top-[2px] w-[14px] h-[14px] rounded-full bg-white shadow transition-all ${on ? "left-[16px]" : "left-[2px]"}`} />
+            </span>
+            <span className={on ? "text-emerald-700" : "text-neutral-500"}><Bot size={12} className="inline -mt-0.5" /> {on ? "On" : "Off"}</span>
+        </button>
     );
 }

@@ -13,9 +13,19 @@ export class GmailReadError extends Error {
     constructor(message: string, readonly status = 502) { super(message); }
 }
 
-/** Gmail search used when the person doesn't type their own. */
-export const DEFAULT_JOB_QUERY =
-    'newer_than:30d (subject:(requirement OR hiring OR opening OR openings OR vacancy OR position OR positions OR "job description" OR JD OR urgent) OR "no. of positions" OR "job location")';
+// Job-like mail: subject or body words, plus anything from a known client or from someone whose mail
+// already became a job. Plain Gmail syntax only (no nested OR groups), so Gmail reads it the same every time.
+const JOB_SUBJECT = 'subject:(requirement OR requirements OR hiring OR opening OR openings OR vacancy OR vacancies OR position OR positions OR "job description" OR JD OR urgent OR mandate OR profiles OR profile OR candidates OR CV OR CVs OR resume OR recruitment OR role OR roles OR "walk-in" OR job OR jobs OR required OR manpower OR hire)';
+const JOB_BODY = '"job description" OR "no. of positions" OR "no of positions" OR "number of positions" OR "no. of openings" OR "no of openings" OR "job location" OR "years of experience" OR "share profiles" OR "share suitable" OR "relevant profiles"';
+
+export function jobQuery(senders: string[] = [], days = 30): string {
+    const from = [...new Set(senders.map((x) => x.trim().toLowerCase()).filter((x) => /^[a-z0-9.@_-]+\.[a-z]{2,}$/.test(x)))].slice(0, 40);
+    const known = from.length ? ` OR from:(${from.join(" OR ")})` : "";
+    return `newer_than:${days}d -in:drafts -in:chats -category:social (${JOB_SUBJECT} OR ${JOB_BODY}${known})`;
+}
+export const DEFAULT_JOB_QUERY = jobQuery();
+/** Everything that came into the inbox lately (no promotions / social). Nothing is hidden for not "looking like" a job. */
+export const inboxQuery = (days = 14) => `newer_than:${days}d in:inbox -category:promotions -category:social`;
 
 export interface JobEmailSummary {
     uid: number;
@@ -68,12 +78,30 @@ const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : typeof d === 
 
 /** Newest matching emails first (at most `limit`). `query` uses Gmail's search syntax. */
 export async function listJobEmails(sender: PersonalSender, query: string, limit = 25): Promise<JobEmailSummary[]> {
+    return (await listMail(sender, [], query.trim() || DEFAULT_JOB_QUERY, limit)).map((m) => {
+        const { jobLike, ...rest } = m;
+        void jobLike;
+        return rest;
+    });
+}
+
+/**
+ * The import list: the recent inbox AND the job search together, newest first, so a job mail is never missed
+ * because its subject didn't match. Mails found by the job search are marked `jobLike`.
+ * Mail only in Sent (sent by me, not received) is left out; mail I sent to myself stays.
+ */
+export async function listMail(sender: PersonalSender, plain: string[], job: string | null, limit = 40): Promise<(JobEmailSummary & { jobLike: boolean })[]> {
     return withMailbox(sender, async (client) => {
-        const uids = await client.search({ gmraw: query.trim() || DEFAULT_JOB_QUERY }, { uid: true });
-        if (!uids || !uids.length) return [];
-        const pick = [...uids].sort((a, b) => b - a).slice(0, limit);
-        const out: JobEmailSummary[] = [];
-        for await (const m of client.fetch(pick.join(","), { uid: true, envelope: true, bodyStructure: true, internalDate: true }, { uid: true })) {
+        const found = async (q: string) => ((await client.search({ gmraw: q }, { uid: true })) || []) as number[];
+        const jobUids = new Set(job ? await found(job) : []);
+        const all = new Set<number>(jobUids);
+        for (const q of plain) for (const u of await found(q)) all.add(u);
+        if (!all.size) return [];
+        const pick = [...all].sort((a, b) => b - a).slice(0, limit);
+        const out: (JobEmailSummary & { jobLike: boolean })[] = [];
+        for await (const m of client.fetch(pick.join(","), { uid: true, envelope: true, bodyStructure: true, internalDate: true, labels: true }, { uid: true })) {
+            const labels = m.labels ?? new Set<string>();
+            if (labels.has("\\Sent") && !labels.has("\\Inbox")) continue;
             const from = addr(m.envelope?.from);
             const parts = JSON.stringify(m.bodyStructure ?? {});
             out.push({
@@ -83,6 +111,7 @@ export async function listJobEmails(sender: PersonalSender, query: string, limit
                 fromName: from.name, fromAddress: from.address,
                 date: iso(m.envelope?.date) ?? iso(m.internalDate),
                 hasAttachments: /"disposition":"attachment"/i.test(parts),
+                jobLike: jobUids.has(m.uid),
             });
         }
         return out.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));

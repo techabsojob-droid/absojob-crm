@@ -5,7 +5,7 @@ import { canCreateForClient } from "@/lib/mock/pipeline";
 import { personalSender, type PersonalSender } from "@/lib/mailer";
 import type { User } from "@/lib/types";
 import { clientDomains, type ClientForMatch } from "./parse";
-import { GmailReadError } from "./imap";
+import { GmailReadError, jobQuery } from "./imap";
 
 /** The signed-in person's connected Gmail, or a response explaining how to connect it. */
 export function senderOrError(me: User): { sender: PersonalSender } | { error: Response } {
@@ -47,4 +47,12 @@ export function gmailErrorResponse(e: unknown): Response {
     if (e instanceof GmailReadError) return NextResponse.json({ error: e.message }, { status: e.status });
     console.error("Gmail job import failed:", e);
     return NextResponse.json({ error: "Could not read your Gmail right now. Try again in a minute." }, { status: 502 });
+}
+
+/** The default job-mail search for this person: also everything from known clients and from people whose mail became a job before. */
+export function jobQueryFor(me: User): string {
+    const domains = matchableClients(me).flatMap((c) => c.domains);
+    const senders = jobs.filter((j) => j.orgId === me.orgId && j.sourceEmail?.from).map((j) => /<([^>]+)>/.exec(j.sourceEmail!.from)?.[1] ?? j.sourceEmail!.from)
+        .filter((a) => a.includes("@"));
+    return jobQuery([...domains, ...senders]);
 }

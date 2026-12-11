@@ -6,6 +6,7 @@ import { bad, body } from "@/lib/mock/fin/http";
 import { canAccessJobId, canWorkOnApplication, isRecruitmentManager, teamPickList, teamScopeIds } from "@/lib/mock/pipeline";
 import { csvDownload } from "@/lib/csv";
 import type { CallActivity, ExternalCallLog } from "@/lib/types";
+import { isPhoneStub, phoneStubFor } from "@/lib/mock/phone-sync";
 import { CALL_INTERESTS, CALL_PURPOSES, CALL_STATUSES, istDay, parseCall, pick, statusFilter } from "@/lib/calls";
 
 const STATUSES = CALL_STATUSES;
@@ -17,6 +18,7 @@ function enrich(c: CallActivity) {
     const cand = candidates.find((x) => x.id === c.candidateId);
     return {
         ...c,
+        phoneStub: isPhoneStub(c),
         recruiterName: users.find((u) => u.id === c.recruiterId)?.name ?? "—",
         candidateName: cand?.name ?? "—",
         candidatePhone: cand?.phone ?? null,
@@ -30,7 +32,7 @@ function enrichOutside(c: ExternalCallLog) {
     const job = c.jobId ? jobs.find((j) => j.id === c.jobId) : undefined;
     const converted = c.convertedCandidateId ? candidates.find((x) => x.id === c.convertedCandidateId) : undefined;
     return {
-        ...c, kind: "outside" as const,
+        ...c, kind: "outside" as const, phoneStub: isPhoneStub(c),
         candidateId: c.convertedCandidateId ?? "", candidateName: c.personName, candidatePhone: c.phone, applicationId: null,
         recruiterName: users.find((u) => u.id === c.recruiterId)?.name ?? "—",
         jobTitle: job?.title ?? null,
@@ -167,8 +169,12 @@ export async function POST(request: Request) {
     const parsed = parseCall(b);
     if (!parsed.ok) return bad(parsed.error);
     // Feedback for a call the phone logged by itself: the full entry takes its place
-    const replaces = b.replacesCallId ? callActivities.find((c) => c.id === b.replacesCallId && c.orgId === me.orgId && c.recruiterId === me.id && c.fromPhone && c.candidateId === cand.id) : undefined;
-    if (b.replacesCallId && !replaces) return bad("The phone call to add feedback to was not found", 404);
+    const picked = b.replacesCallId ? callActivities.find((c) => c.id === b.replacesCallId && c.orgId === me.orgId && c.recruiterId === me.id && c.fromPhone && c.candidateId === cand.id) : undefined;
+    if (b.replacesCallId && !picked) return bad("The phone call to add feedback to was not found", 404);
+    // Logged by hand right after a phone call: fill the phone's record instead of adding a second call
+    const auto = picked ? undefined : phoneStubFor(callActivities, me.id, (c) => c.orgId === me.orgId && c.candidateId === cand.id, Date.parse(parsed.call.calledAt));
+    const replaces = picked ?? auto;
+    if (auto) Object.assign(parsed.call, { calledAt: auto.calledAt, callType: auto.callType, durationMins: parsed.call.durationMins ?? (parsed.call.callStatus === "CONNECTED" ? auto.durationMins ?? null : null) });
     const { callStatus, purpose, nextAction, remarks } = parsed.call;
     const connected = callStatus === "CONNECTED";
 

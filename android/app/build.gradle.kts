@@ -11,8 +11,8 @@ android {
         applicationId = "com.absojob.calls"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         // CRM address filled in on first start; can be changed in the app
         buildConfigField("String", "DEFAULT_SERVER", "\"${System.getenv("CRM_URL") ?: ""}\"")
     }

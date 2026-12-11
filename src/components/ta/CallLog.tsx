@@ -22,7 +22,7 @@ export interface Call {
     followUpDate: string | null; currentCtcLpa: number | null; expectedCtcLpa: number | null; noticePeriodDays: number | null;
     offerInHand?: boolean | null; offerInHandCtcLpa?: number | null; willingToRelocate?: string | null;
     currentLocation?: string | null; interviewAvailability?: string | null; recordingUrl?: string | null;
-    fromPhone?: boolean; feedbackPending?: boolean; recruiterId?: string;
+    fromPhone?: boolean; feedbackPending?: boolean; phoneStub?: boolean; recruiterId?: string;
     phoneLocation?: { lat: number; lng: number; accuracyM?: number | null; place?: string | null } | null;
 }
 export interface CallAppOption { id: string; jobTitle: string; clientName?: string | null; stage: string }
