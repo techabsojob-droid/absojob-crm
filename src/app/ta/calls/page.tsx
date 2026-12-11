@@ -273,7 +273,7 @@ function TaCallsPage() {
                                             <td className="px-2 py-2.5 space-y-1">
                                                 <Badge value={c.callStatus} label={callLabel(CALL_STATUS, c.callStatus)} />
                                                 {c.candidateInterest && <div><Badge value={c.candidateInterest} label={callLabel(CALL_INTEREST, c.candidateInterest)} /></div>}
-                                                {c.fromPhone && <p className={`inline-flex items-center gap-1 text-[10px] font-semibold ${c.feedbackPending ? "text-amber-700" : "text-neutral-400"}`}><Smartphone size={10} /> {c.feedbackPending ? "From phone · result pending" : "From phone"}</p>}
+                                                {c.fromPhone && <p className={`inline-flex items-center gap-1 text-[10px] font-semibold ${c.feedbackPending || c.phoneStub ? "text-amber-700" : "text-neutral-400"}`}><Smartphone size={10} /> {c.feedbackPending ? "From phone · result pending" : c.phoneStub ? "From phone · add details" : "From phone"}</p>}
                                             </td>
                                             <td className="px-2 py-2.5 max-w-[240px]">
                                                 <p className="text-neutral-700 line-clamp-2">{c.callOutcome || c.remarks}</p>
@@ -311,7 +311,7 @@ function TaCallsPage() {
                             {detail.kind === "outside" && !detail.convertedCandidateId && (
                                 <button type="button" onClick={() => { setAdding(detail as unknown as OutsideCall); setDetail(null); }} className="px-3 py-2 rounded-md border border-primary/30 text-primary text-xs font-medium hover:bg-primary/5 flex items-center gap-1.5"><UserPlus size={13} /> Add to database</button>
                             )}
-                            {detail.fromPhone && detail.feedbackPending && detail.recruiterId === user?.id && (
+                            {detail.fromPhone && (detail.feedbackPending || detail.phoneStub) && detail.recruiterId === user?.id && (
                                 <button type="button" onClick={() => {
                                     const d = detail; const callPrefill = callPrefillFrom(d); const banner = phoneBanner(d.callType === "INCOMING" ? "Incoming" : "Outgoing", d.calledAt, (d.durationMins ?? 0) * 60);
                                     setDetail(null);

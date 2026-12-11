@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/mock/server";
+import { assistantAllowed } from "@/lib/access";
 import { bad } from "@/lib/mock/fin/http";
 import { tooMany } from "@/lib/throttle";
 import { friendlyAiError, runTurn, type Msg } from "@/lib/assistant/run";
@@ -17,6 +18,7 @@ export async function POST(request: Request) {
     const auth = await requireRole();
     if ("error" in auth) return auth.error;
     const me = auth.user;
+    if (!assistantAllowed(me)) return bad("The assistant is turned off for your account. Ask the Super Admin if you need it.", 403);
 
     const raw = await request.text();
     if (raw.length > MAX_HISTORY_BYTES) return bad("This chat has become too long. Start a new chat.", 413);

@@ -8,7 +8,7 @@ export interface TableDef { key: string; table: string; kind: "rows" | "orgMap";
 export const DB_SCHEMA = "crm";
 
 // Orders column maps when old and new code share one dev server (hot reload)
-export const REGISTRY_GENERATED_AT = "2026-12-10T23:43:03.044Z";
+export const REGISTRY_GENERATED_AT = "2026-12-11T09:00:05.996Z";
 
 export const TABLES: TableDef[] = [
     {
@@ -152,6 +152,12 @@ export const TABLES: TableDef[] = [
                 "field": "pageAccess",
                 "column": "page_access",
                 "type": "text[]",
+                "omitIfNull": true
+            },
+            {
+                "field": "assistantAccess",
+                "column": "assistant_access",
+                "type": "boolean",
                 "omitIfNull": true
             },
             {

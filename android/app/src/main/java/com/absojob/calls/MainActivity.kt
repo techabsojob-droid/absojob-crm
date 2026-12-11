@@ -231,6 +231,18 @@ class MainActivity : Activity() {
         val len = if (secs > 0) "${secs / 60}m ${secs % 60}s" else if (type == CallLog.Calls.OUTGOING_TYPE) "No answer" else "Missed"
         val whenTxt = DateUtils.getRelativeTimeSpanString(o.optLong("date"), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
         val place = o.optString("place").takeIf { it.isNotBlank() && it != "null" }
+        // What the CRM did with it
+        val (resText, resCol) = when (o.optString("result")) {
+            "CANDIDATE" -> "✓ Logged on the candidate in the CRM" to green
+            "OUTSIDE" -> "✓ Logged in the CRM (outside contact)" to green
+            "TO_UPDATE" -> "New number → CRM: Calls → \"Calls to update\"" to amber
+            "SAVED_CONTACT" -> "Skipped: saved in your phone contacts (personal). Change in CRM → Calls → phone settings" to muted
+            "COLLEAGUE" -> "Skipped: a colleague's number" to muted
+            "BEFORE_CONNECT" -> "Skipped: made before this phone was connected" to muted
+            "ALREADY" -> "✓ Already in the CRM" to green
+            "NOT_SENT" -> "Not taken by the CRM (number looks invalid)" to red
+            else -> null to muted
+        }
         val icon = text(sym, 16f, bold = true, color = col).apply {
             gravity = Gravity.CENTER; background = round(Color.argb(28, Color.red(col), Color.green(col), Color.blue(col)), 99)
             layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { rightMargin = dp(12) }
@@ -240,6 +252,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             addView(text(name, 14f, bold = true))
             addView(text(listOfNotNull("$whenTxt · $len", place?.let { "📍 $it" }).joinToString("\n"), 12f, color = muted))
+            if (resText != null) addView(text(resText, 12f, bold = resCol != muted, color = resCol).apply { setPadding(0, dp(2), 0, 0) })
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(10))

@@ -71,6 +71,9 @@ export function deviceFromRequest(request: Request) {
     return null;
 }
 
+/** What the CRM did with one call from the phone. */
+export type PhoneCallResult = "CANDIDATE" | "OUTSIDE" | "TO_UPDATE" | "SAVED_CONTACT" | "COLLEAGUE" | "BEFORE_CONNECT" | "ALREADY";
+
 export interface PhoneCallIn { number: string; name: string | null; type: number; date: number; durationSecs: number; geo: CallGeo | null }
 
 /** The phone's location for a call, if it sent a sane one. */
@@ -109,6 +112,26 @@ const remarkOf = (c: PhoneCallIn) => {
     return d === "OUTGOING" ? "No answer (from phone)" : d === "MISSED" ? "Missed call from them (from phone)" : "Call declined (from phone)";
 };
 
+/** A call the phone logged by itself that nobody has filled in yet (its note is still the automatic one). */
+export const isPhoneStub = (c: { fromPhone?: boolean; feedbackPending?: boolean; remarks: string }) =>
+    !!c.fromPhone && (!!c.feedbackPending || / \(from phone\)(\. Feedback not added yet\.)?$/.test(c.remarks));
+
+const MERGE_MS = 60 * 60_000; // a call logged by hand within an hour of the phone's record is the same call
+
+/** My unfilled phone record for the same person close to `atMs`, so logging the call fills it instead of adding a second one. */
+export function phoneStubFor<T extends { recruiterId: string; calledAt: string; fromPhone?: boolean; feedbackPending?: boolean; remarks: string }>(
+    list: T[], userId: string, samePerson: (c: T) => boolean, atMs: number,
+): T | undefined {
+    return list.filter((c) => c.recruiterId === userId && samePerson(c) && isPhoneStub(c) && Math.abs(Date.parse(c.calledAt) - atMs) <= MERGE_MS)
+        .sort((a, b) => b.calledAt.localeCompare(a.calledAt))[0];
+}
+
+/** A call I logged by hand (no phone record yet) close to the phone's call: the phone call is that one. */
+function handLogged<T extends { recruiterId: string; calledAt: string; phoneCallKey?: string | null }>(list: T[], userId: string, samePerson: (c: T) => boolean, atMs: number) {
+    return list.filter((c) => c.recruiterId === userId && !c.phoneCallKey && samePerson(c) && Math.abs(Date.parse(c.calledAt) - atMs) <= 20 * 60_000)
+        .sort((a, b) => Math.abs(Date.parse(a.calledAt) - atMs) - Math.abs(Date.parse(b.calledAt) - atMs))[0];
+}
+
 /** Numbers the org's colleagues use: calls to them are not work with candidates. */
 const colleagueNumbers = (orgId: string) => new Set(users.filter((u) => u.orgId === orgId && u.phone).map((u) => lastTen(u.phone)));
 
@@ -124,12 +147,16 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
         ...st.inbox.map((i) => i.key),
     ]);
     const out = { received: calls.length, candidates: 0, outside: 0, review: 0, skipped: 0, callBacks: 0 };
+    // What happened to each call, for the app to show under it
+    const results: { date: number; number: string; result: PhoneCallResult }[] = [];
+    const mark = (c: PhoneCallIn, result: PhoneCallResult) => results.push({ date: c.date, number: c.number, result });
     let newest = since;
 
     for (const c of [...calls].sort((a, b) => a.date - b.date)) {
         const p10 = lastTen(c.number);
         const key = `${p10}:${Math.floor(c.date / 1000)}`;
-        if (c.date <= since || seen.has(key) || colleagues.has(p10)) { out.skipped++; continue; }
+        if (c.date <= since || seen.has(key)) { out.skipped++; mark(c, seen.has(key) ? "ALREADY" : "BEFORE_CONNECT"); continue; }
+        if (colleagues.has(p10)) { out.skipped++; mark(c, "COLLEAGUE"); continue; }
         seen.add(key);
         newest = Math.max(newest, c.date);
         const calledAt = new Date(c.date).toISOString();
@@ -138,6 +165,13 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
         // 1. A candidate in the database
         const cand = candidates.find((x) => x.orgId === u.orgId && !x.archived && lastTen(x.phone) === p10);
         if (cand) {
+            // Already logged by hand from the CRM: link the phone's details to it instead of a second entry
+            const manual = handLogged(callActivities, u.id, (x) => x.candidateId === cand.id, c.date);
+            if (manual) {
+                manual.fromPhone = true; manual.phoneCallKey = key; manual.phoneLocation ??= c.geo;
+                if (manual.callStatus === "CONNECTED" && !manual.durationMins) manual.durationMins = minsOf(c.durationSecs);
+                out.skipped++; mark(c, "CANDIDATE"); continue;
+            }
             // The job: their open application I work on, else their only open one
             const open = applications.filter((a) => a.candidateId === cand.id && !CLOSED.includes(a.stage))
                 .sort((a, b) => +new Date(b.updatedAt) - +new Date(a.updatedAt));
@@ -168,13 +202,19 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
             }
             if (callType === "OUTGOING" && cand.status === "NEW") cand.status = "CONTACTED";
             callActivities.push(call);
-            out.candidates++;
+            out.candidates++; mark(c, "CANDIDATE");
             continue;
         }
 
         // 2. Someone already called from outside data (a portal, a sheet): log again on the same person
         const prev = externalCalls.filter((x) => x.orgId === u.orgId && lastTen(x.phone) === p10 && !x.convertedCandidateId)
             .sort((a, b) => +new Date(b.calledAt) - +new Date(a.calledAt))[0];
+        const manualX = handLogged(externalCalls, u.id, (x) => lastTen(x.phone) === p10, c.date);
+        if (manualX) {
+            manualX.fromPhone = true; manualX.phoneCallKey = key; manualX.phoneLocation ??= c.geo;
+            if (manualX.callStatus === "CONNECTED" && !manualX.durationMins) manualX.durationMins = minsOf(c.durationSecs);
+            out.skipped++; mark(c, "OUTSIDE"); continue;
+        }
         if (prev) {
             const x: ExternalCallLog = {
                 id: nextIds.externalCall(), orgId: u.orgId, recruiterId: u.id,
@@ -185,19 +225,19 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
                 remarks: remarkOf(c), fromPhone: true, phoneCallKey: key, feedbackPending: c.durationSecs > 0, phoneLocation: c.geo, followUpTaskId: null, createdAt: nowIso,
             };
             externalCalls.push(x);
-            out.outside++;
+            out.outside++; mark(c, "OUTSIDE");
             continue;
         }
 
         // 3. A client contact or an unknown number: the recruiter decides.
         //    A number saved in the phone's contacts that the CRM doesn't know is personal: not kept.
         const client = clients.find((x) => x.orgId === u.orgId && lastTen(x.contactPhone) === p10);
-        if (!client && c.name && st.skipSavedContacts !== false) { out.skipped++; continue; }
+        if (!client && c.name && st.skipSavedContacts !== false) { out.skipped++; mark(c, "SAVED_CONTACT"); continue; }
         st.inbox.unshift({
             id: `pin-${randomBytes(4).toString("hex")}`, key, phone: c.number, contactName: c.name, calledAt, durationSecs: c.durationSecs,
             direction: directionOf(c.type), phoneLocation: c.geo, match: client ? { kind: "CLIENT", id: client.id, label: `${client.contactPerson} (${client.companyName})` } : null,
         });
-        out.review++;
+        out.review++; mark(c, "TO_UPDATE");
     }
 
     // Old and extra entries go; the list stays small
@@ -209,7 +249,7 @@ export function ingestPhoneCalls(u: User, device: PhoneDevice, calls: PhoneCallI
         addAudit({ orgId: u.orgId, actorUserId: u.id, actorRole: u.role, action: "PHONE_CALLS_SYNCED", entity: "User", entityId: u.id,
             detail: `Phone "${device.name}": ${out.candidates} candidate call${out.candidates === 1 ? "" : "s"} and ${out.outside} outside call${out.outside === 1 ? "" : "s"} logged by themselves` });
     }
-    return out;
+    return { ...out, results };
 }
 
 /** The user's review list, without numbers that have since been logged or added to the database. */

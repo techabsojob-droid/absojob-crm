@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { phoneStubFor } from "@/lib/mock/phone-sync";
 import { nextTaskKey } from "@/lib/tasks";
 import { requireRole } from "@/lib/mock/server";
 import { candidates, clients, externalCalls, jobs, tasks, users, addAudit, nextIds } from "@/lib/mock/data";
@@ -161,10 +162,14 @@ export async function POST(request: Request) {
     const parsed = parseCall(b);
     if (!parsed.ok) return bad(parsed.error);
     // From the phone: feedback for a call it logged by itself, or a call from the "From your phone" list
-    const replaces = b.replacesCallId ? externalCalls.find((c) => c.id === b.replacesCallId && c.orgId === me.orgId && c.recruiterId === me.id && c.fromPhone) : undefined;
-    if (b.replacesCallId && !replaces) return bad("The phone call to add feedback to was not found", 404);
+    const picked = b.replacesCallId ? externalCalls.find((c) => c.id === b.replacesCallId && c.orgId === me.orgId && c.recruiterId === me.id && c.fromPhone) : undefined;
+    if (b.replacesCallId && !picked) return bad("The phone call to add feedback to was not found", 404);
     const inbox = me.phoneSync?.inbox ?? [];
     const fromInbox = b.phoneInboxId ? inbox.find((i) => i.id === b.phoneInboxId) : undefined;
+    // Logged by hand right after a phone call: fill the phone's record instead of adding a second call
+    const auto = picked || fromInbox ? undefined : phoneStubFor(externalCalls, me.id, (c) => c.orgId === me.orgId && lastTen(c.phone) === lastTen(phone) && !c.convertedCandidateId, Date.parse(parsed.call.calledAt));
+    const replaces = picked ?? auto;
+    if (auto) Object.assign(parsed.call, { calledAt: auto.calledAt, callType: auto.callType, durationMins: parsed.call.durationMins ?? (parsed.call.callStatus === "CONNECTED" ? auto.durationMins ?? null : null) });
     const now = new Date().toISOString();
     const row: ExternalCallLog = {
         id: nextIds.externalCall(),

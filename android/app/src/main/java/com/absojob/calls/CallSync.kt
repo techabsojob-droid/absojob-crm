@@ -45,7 +45,7 @@ object CallSync {
             cand += r.optInt("candidates"); outside += r.optInt("outside"); review += r.optInt("review")
             since = batch.getJSONObject(batch.length() - 1).getLong("date")
             store.since = since
-            store.addRecent(batch)
+            store.addRecent(batch, r.optJSONArray("results"))
             if (batch.length() < BATCH) break
         }
         store.lastSync = System.currentTimeMillis()

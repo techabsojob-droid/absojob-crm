@@ -21,6 +21,8 @@ export interface User {
     pageAccess?: string[] | null;
     /** Where each section opens for them. */
     sectionHomes?: Partial<Record<Workspace, string>>;
+    /** AI chatbot allowed (false when the Super Admin turned it off). */
+    assistant?: boolean;
 }
 
 interface AuthContextType {

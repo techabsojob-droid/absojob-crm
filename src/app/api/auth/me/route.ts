@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getSessionUser } from "@/lib/mock/server"
-import { sectionHomes, sectionRoles, userHome, workspacesForUser } from "@/lib/access"
+import { assistantAllowed, sectionHomes, sectionRoles, userHome, workspacesForUser } from "@/lib/access"
 
 export async function GET() {
     const user = await getSessionUser()
@@ -22,6 +22,8 @@ export async function GET() {
             // Pages picked inside limited sections, and where each section opens for them
             pageAccess: user.role === "SUPER_ADMIN" ? null : user.pageAccess ?? null,
             sectionHomes: sectionHomes(user),
+            // AI chatbot on for this person (the Super Admin can turn it off)
+            assistant: assistantAllowed(user),
         }
     })
 }

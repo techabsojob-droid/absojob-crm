@@ -4,7 +4,7 @@ import { bad } from "@/lib/mock/fin/http";
 import { users } from "@/lib/mock/data";
 import { personalSender } from "@/lib/mailer";
 import { listJobEmails, type JobEmailSummary } from "@/lib/gmail-jobs/imap";
-import { importedJobs } from "@/lib/gmail-jobs/server";
+import { importedJobs, jobQueryFor } from "@/lib/gmail-jobs/server";
 import { cacheGet, cacheSet } from "@/lib/assistant/cache";
 
 export const runtime = "nodejs";
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
     let hit = recent.get(me.id);
     if (!hit || Date.now() - hit.at > (force ? 10_000 : LIST_CACHE_MS)) {
         try {
-            hit = { at: Date.now(), list: await listJobEmails(sender, "", 25) };
+            hit = { at: Date.now(), list: await listJobEmails(sender, jobQueryFor(me), 30) };
             recent.set(me.id, hit);
         } catch (e) {
             // A failed check keeps the last known list; the counter never breaks a page

@@ -74,6 +74,9 @@ export function hasCustomAccess(u: AccessSubject): boolean {
 }
 
 /** The sections this person can open. */
+/** Whether this person may use the AI chatbot (the Super Admin can turn it off per person). */
+export const assistantAllowed = (u: { role: string; assistantAccess?: boolean | null }) => u.role === "SUPER_ADMIN" || u.assistantAccess !== false;
+
 export function workspacesForUser(u: AccessSubject): Workspace[] {
     if (!hasCustomAccess(u)) return workspacesFor(u.role);
     const chosen = new Set(u.workspaceAccess!.filter((w) => GRANTABLE_WORKSPACES.includes(w)));

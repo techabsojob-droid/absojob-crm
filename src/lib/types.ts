@@ -38,6 +38,8 @@ export interface User {
   workspaceAccess?: Workspace[] | null;
   /** Pages picked by the Super Admin inside sections (paths from src/lib/page-access.ts); a section with none picked is fully open. */
   pageAccess?: string[] | null;
+  /** AI chatbot (assistant) for this person: false = turned off by the Super Admin; null/missing = on. The Super Admin always has it. */
+  assistantAccess?: boolean | null;
   passwordHash?: string | null; // scrypt$salt$hash — set when the user chooses a password
   passwordChangedAt?: string | null;
   // Security (enforced from Settings › Security)
